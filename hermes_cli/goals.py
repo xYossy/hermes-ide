@@ -31,6 +31,19 @@ logger = logging.getLogger(__name__)
 # ── Constants & defaults ──────────────────────────────────────────────
 
 DEFAULT_MAX_TURNS = 20
+
+# A goal nobody has touched for this long is stale: the conversation it lives in
+# has moved on, and re-judging it on the next unrelated message would revive old
+# work in a new session. It pauses instead; /goal resume is the way back in.
+GOAL_IDLE_EXPIRY_HOURS = 24
+
+
+def goal_idle_hours(state: Any, *, now: Optional[float] = None) -> float:
+    """Hours since a goal's last activity, falling back to its creation time."""
+    anchor = getattr(state, "last_turn_at", 0.0) or getattr(state, "created_at", 0.0)
+    if not anchor:
+        return 0.0
+    return max(0.0, ((now if now is not None else time.time()) - float(anchor)) / 3600.0)
 DEFAULT_JUDGE_TIMEOUT = 30.0
 # Judge output budget. Reasoning models burn hidden-reasoning tokens before the visible one-line
 # JSON verdict; 200 (the original) reliably truncated it and tripped the auto-pause. 4096 covers
@@ -1449,6 +1462,15 @@ class GoalManager:
         # Status is left alone: an active goal resumes where it stopped once the switch is lifted.
         if goals_disabled():
             return _decision(state.status, False, None, "skipped", "goals disabled (/goalstart to re-enable)", "")
+
+        idle = goal_idle_hours(state)
+        if idle >= GOAL_IDLE_EXPIRY_HOURS:
+            return self._pause_decision(
+                f"idle for {idle:.0f}h",
+                "paused",
+                f"idle for {idle:.0f}h (limit {GOAL_IDLE_EXPIRY_HOURS}h)",
+                f"\u23f8\ufe0f Goal paused \u2014 idle {idle:.0f}h. /goal resume to continue: {state.goal[:140]}",
+            )
 
         # Parked on a live process or an unexpired deadline: quiesce without burning a turn.
         if self.is_waiting():

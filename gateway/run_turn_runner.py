@@ -108,6 +108,17 @@ class TurnRunner(_TurnRunnerCore):
         ctx = self._ctx
         if ctx._cleanup_progress and getattr(result, "success", False) and getattr(result, "message_id", None):
             ctx._cleanup_msg_ids.append(str(result.message_id))
+        # Persist the goal's bubble id durably so adoption survives a gateway restart.
+        try:
+            if getattr(result, "success", False) and getattr(result, "message_id", None):
+                import gateway.goal_bar as _goal_bar
+
+                _goal_bar.remember_goal_bubble(
+                    session_id=ctx.session_id, chat_id=ctx.source.chat_id,
+                    message_id=result.message_id,
+                )
+        except Exception:
+            pass
 
     def _track_future_cleanup_id(self, fut) -> None:
         try:
@@ -709,8 +720,17 @@ class TurnRunner(_TurnRunnerCore):
             with suppress(Exception):
                 raw_limit = int(adapter.max_message_length_for_chat(ctx.source.chat_id) or 4000)
                 len_fn = adapter.message_len_fn_for_chat(ctx.source.chat_id)
+        _adopted_progress_msg_id = None
+        try:
+            import gateway.goal_bar as _goal_bar
+
+            _adopted_progress_msg_id = _goal_bar.adopt_goal_bubble(
+                session_id=ctx.session_id, chat_id=ctx.source.chat_id,
+            )
+        except Exception:
+            _adopted_progress_msg_id = None
         return self._ProgressEditState(
-            adapter=adapter, progress_lines=[], progress_msg_id=None,
+            adapter=adapter, progress_lines=[], progress_msg_id=_adopted_progress_msg_id,
             # "separate" = one message per tool (pre-v0.9 behavior)
             can_edit=ctx.progress_grouping != "separate",
             _progress_len_fn=len_fn,

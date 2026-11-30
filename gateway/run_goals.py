@@ -179,6 +179,46 @@ class GatewayGoalsMixin:
             logger.debug("goal continuation: no adapter for %s", getattr(source, "platform", None))
             return
 
+        # When this session already owns a goal bar, the verdict notice belongs
+        # in that bar, not as a chat message.
+        try:
+            session_entry = await self.async_session_store.get_or_create_session(
+                source,
+                touch_activity=not bool(getattr(source, "internal", False)),
+            )
+            sid = getattr(session_entry, "session_id", None)
+            from gateway import goal_bar as _goal_bar
+            if str(message).startswith("✓"):
+                _held = _goal_bar.load_held_final(sid)
+                if _held:
+                    _goal_bar.clear_held_final(sid)
+                    await adapter.send(source.chat_id, _held,
+                                       metadata=self._thread_metadata_for_source(source))
+                    return
+
+            if _goal_bar.goal_bubble_message_id(session_id=sid):
+                one_line = " · ".join(
+                    part.strip()
+                    for part in str(message).splitlines()
+                    if part.strip()
+                )
+                if len(one_line) > 300:
+                    one_line = one_line[:300]
+                try:
+                    routing_key = self._session_key_for_source(source)
+                except Exception:
+                    routing_key = None
+                from hermes_cli import progress_bridge
+
+                progress_bridge.push_progress(
+                    one_line,
+                    session_key=routing_key,
+                    session_id=sid,
+                )
+                return
+        except Exception:
+            pass
+
         try:
             metadata = self._thread_metadata_for_source(source)
         except Exception:

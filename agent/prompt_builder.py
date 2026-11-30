@@ -905,6 +905,17 @@ def _config_readonly(what: str) -> dict:
         return {}
 
 
+def _skills_index_enabled() -> bool:
+    """skills.inject_index: false omits the ## Skills catalog from the system prompt.
+
+    The catalog is the largest static block after the tool schemas. A session that
+    finds skills through skill_find (semantic) instead of scanning a list pays for
+    it on every prompt for nothing. Default true keeps today's behavior.
+    """
+    skills_cfg = _config_readonly("skills.inject_index").get("skills") or {}
+    return skills_cfg.get("inject_index", True) is not False
+
+
 def _embedder_environment_hint() -> str:
     """Embedder-supplied environment description: HERMES_ENVIRONMENT_HINT (container ENV)
     wins over config.yaml ``agent.environment_hint``. Read once at prompt-build time."""
@@ -1263,6 +1274,7 @@ def _build_skills_system_prompt_inner(
     project_dirs: "list[Path] | None" = None,
 ) -> str:
     # The resolved platform is part of the key: per-platform disabled-skill lists need distinct cache entries.
+    _index_on = _skills_index_enabled()
     _platform_hint = _current_session_platform_hint()
     disabled = get_disabled_skill_names(_platform_hint or None)
     project_dirs = project_dirs or []
@@ -1271,7 +1283,7 @@ def _build_skills_system_prompt_inner(
         tuple(sorted(str(t) for t in (available_tools or set()))),
         tuple(sorted(str(ts) for ts in (available_toolsets or set()))),
         _platform_hint, tuple(sorted(disabled)), tuple(sorted(compact_categories or ())),
-        _oneshot_prompt_variant(),
+        _oneshot_prompt_variant(), _index_on,
     )
     with _SKILLS_PROMPT_CACHE_LOCK:
         cached = _SKILLS_PROMPT_CACHE.get(cache_key)
@@ -1329,7 +1341,9 @@ def _build_skills_system_prompt_inner(
         for cat, cat_desc in _read_category_descriptions(ext_dir, "Could not read external skill description %s: %s").items():
             category_descriptions.setdefault(cat, cat_desc)
 
-    result = _render_skills_index(skills_by_category, category_descriptions, compact_categories, available_tools)
+    result = "" if not _index_on else _render_skills_index(
+        skills_by_category, category_descriptions, compact_categories, available_tools
+    )
     with _SKILLS_PROMPT_CACHE_LOCK:
         _SKILLS_PROMPT_CACHE[cache_key] = result
         _SKILLS_PROMPT_CACHE.move_to_end(cache_key)

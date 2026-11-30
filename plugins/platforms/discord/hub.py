@@ -72,6 +72,15 @@ def _tps_activity(path: Path) -> "tuple[Any, float]":
     return discord.Activity(type=types.get(kind, discord.ActivityType.custom), name=text), interval
 
 
+def _record_msg_id(record: Dict[str, Any]) -> str:
+    """Discord message id of a delivery record, for routing evidence in logs."""
+    for key in ("message_id", "id", "_gateway_message_id"):
+        value = record.get(key)
+        if value:
+            return str(value)
+    return "-"
+
+
 def _pid_gone(pid: Optional[int]) -> bool:
     """True only when the PID provably no longer exists (unknown counts as alive)."""
     if not pid or pid <= 0:
@@ -221,8 +230,8 @@ class DiscordSessionRouter:
         if generation is None:
             self._hold(record)
             logger.warning(
-                "%s hub retained an event for %s: no eligible Hermes client is attached",
-                self._transport, session_key,
+                "%s hub retained an event for %s msg=%s: no eligible Hermes client is attached",
+                self._transport, session_key, _record_msg_id(record),
             )
             return None
         # Restart-resume signal: the session previously ran on a DIFFERENT
@@ -231,6 +240,21 @@ class DiscordSessionRouter:
         # record once, on the owner-change turn only; downstream it becomes an
         # ephemeral turn note, never stored history.
         previous_owner = owner if owner is not None and owner != generation else None
+        # A generation whose process is already gone can still hold an open
+        # socket: the write lands in a buffer nobody reads and the event is lost
+        # without an exception. Check liveness before delivering, not only after
+        # a failed write.
+        dead_pid = self._client_pids.get(generation)
+        if _pid_gone(dead_pid):
+            logger.warning(
+                "%s hub dropped generation %s (gateway PID %s is gone) before delivery; rerouting %s msg=%s",
+                self._transport, generation, dead_pid, session_key, _record_msg_id(record),
+            )
+            self.detach(generation)
+            return await self._route_locked(
+                session_key, record, excluded=excluded | {generation},
+                target_pid=target_pid,
+            )
         try:
             version = self._versions.get(session_key, 0) + 1
             self._versions[session_key] = version
@@ -241,6 +265,10 @@ class DiscordSessionRouter:
                 delivered_record["_hub_previous_generation"] = previous_owner
                 delivered_record["_hub_previous_pid"] = self._client_pids.get(previous_owner)
             await self._clients[generation](session_key, delivered_record)
+            logger.info(
+                "%s hub routed session=%s msg=%s gen=%s v=%s",
+                self._transport, session_key, _record_msg_id(record), generation, version,
+            )
         except Exception as exc:
             # A gateway that was SIGKILLed cannot have received anything. Its
             # socket write fails before the server notices EOF, so drop that

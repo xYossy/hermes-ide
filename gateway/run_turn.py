@@ -6825,6 +6825,15 @@ class GatewayTurnMixin:
         ):
             return
         _ids_snapshot = _cleanup_targets(session_key, list(turn_ctx._cleanup_msg_ids or []))
+        # Keep the goal's persistent bubble out of the end-of-turn delete list.
+        try:
+            import gateway.goal_bar as _goal_bar
+
+            _goal_bubble_id = _goal_bar.goal_bubble_message_id(session_id=turn_ctx.session_id)
+            if _goal_bubble_id is not None:
+                _ids_snapshot = [mid for mid in _ids_snapshot if str(mid) != str(_goal_bubble_id)]
+        except Exception:
+            pass
         _chat_id_snapshot = turn_ctx.source.chat_id
         _loop_snapshot = asyncio.get_running_loop()
 

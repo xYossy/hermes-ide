@@ -10,6 +10,7 @@ Behavior contract:
 """
 
 import asyncio
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -41,14 +42,19 @@ class FakeHub:
 def run(coro):
     return asyncio.run(coro)
 
+# These generations simulate LIVE gateways: the hub drops a recorded PID that is
+# provably gone before delivering, so a fake number would hold the event instead.
+_LIVE_A = os.getpid()
+_LIVE_B = os.getppid()
+
 
 def test_generation_change_turn_carries_restart_flag():
     hub = FakeHub()
-    hub.attach("A", pid=111)
+    hub.attach("A", pid=_LIVE_A)
     run(hub.router.route("sk", {"session_key": "sk", "text": "before restart"}))
     # Restart: predecessor detaches, successor takes the session.
     hub.detach("A")
-    hub.attach("B", pid=222)
+    hub.attach("B", pid=_LIVE_B)
 
     assert run(hub.router.route("sk", {"session_key": "sk", "text": "after restart"})) == "B"
     record = hub.received["B"][-1]
@@ -60,9 +66,9 @@ def test_live_handoff_to_successor_carries_previous_pid():
     # Overlap restart: the still-attached predecessor hands the event off to
     # its successor while it still owns the session, so its pid is known.
     hub = FakeHub()
-    hub.attach("A", pid=111)
+    hub.attach("A", pid=_LIVE_A)
     run(hub.router.route("sk", {"session_key": "sk", "text": "one"}))
-    hub.attach("B", pid=222)
+    hub.attach("B", pid=_LIVE_B)
     version = 1
 
     assert run(hub.router.handoff(
@@ -71,7 +77,7 @@ def test_live_handoff_to_successor_carries_previous_pid():
     record = hub.received["B"][-1]
     assert record.get("_hub_generation_changed") is True
     assert record.get("_hub_previous_generation") == "A"
-    assert record.get("_hub_previous_pid") == 111
+    assert record.get("_hub_previous_pid") == _LIVE_A
 
 
 def test_same_generation_turn_has_no_restart_flag():
@@ -93,7 +99,7 @@ def test_first_ever_delivery_has_no_restart_flag():
 
 def test_restart_flag_fires_once_not_every_turn():
     hub = FakeHub()
-    hub.attach("A", pid=111)
+    hub.attach("A", pid=_LIVE_A)
     run(hub.router.route("sk", {"session_key": "sk", "text": "before restart"}))
     hub.detach("A")
     hub.attach("B")
@@ -119,13 +125,13 @@ def test_hub_client_stamps_restart_info_on_event():
     record = serialize_drain_event("sk", event)
     record["_hub_generation_changed"] = True
     record["_hub_previous_generation"] = "gen-old"
-    record["_hub_previous_pid"] = 111
+    record["_hub_previous_pid"] = _LIVE_A
 
     asyncio.run(adapter._receive_event({"record": record, "session_key": "sk"}))
     info = getattr(captured["event"], "_hub_generation_restart", None)
     assert isinstance(info, dict)
     assert info["previous_generation"] == "gen-old"
-    assert info["previous_pid"] == 111
+    assert info["previous_pid"] == _LIVE_A
     assert info["generation"] == adapter._generation_id
 
 

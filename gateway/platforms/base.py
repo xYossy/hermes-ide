@@ -2067,6 +2067,37 @@ class BasePlatformAdapter(ABC):
             if self._pending_text_batch_tasks.get(key) is current_task:
                 self._pending_text_batch_tasks.pop(key, None)
 
+    def _maybe_hold_goal_final(self, event, session_key, response):
+        """Return None for an internal continuation turn of a running /goal.
+
+        One bar owns the whole run, so its intermediate answers belong in that bar as a
+        line. Fail-open: anything unexpected returns the response untouched.
+        """
+        try:
+            if not response or not getattr(event.source, "internal", False):
+                return response
+            store = getattr(self, "_session_store", None)
+            if not store:
+                return response
+            peek = getattr(store, "peek_session_id", None)
+            sid = peek(session_key) if callable(peek) else None
+            if not sid:
+                return response
+            from gateway.goal_bar import goal_bubble_message_id
+            if not goal_bubble_message_id(session_id=sid):
+                return response
+            from hermes_cli.progress_bridge import push_progress
+            from gateway.goal_bar import save_held_final
+            save_held_final(sid, str(response))
+            line = " ".join(str(response).split())[:200]
+            if line:
+                push_progress("◆ " + line, session_key=session_key, session_id=sid)
+            return None
+        except Exception:
+            logger.debug("[%s] goal final hold failed", self.name, exc_info=True)
+            return response
+
+
     def _history_media_paths_for_session(self, session_key: str) -> Optional[set]:
         """Return media paths already delivered in prior turns of this session
         (MEDIA: tags / image_generate payloads), so an echoed old tag isn't re-sent."""
@@ -3791,6 +3822,7 @@ class BasePlatformAdapter(ABC):
                 logger.info("[%s] Suppressing stale response for interrupted session %s", self.name,
                             session_key)
                 response = None
+            response = self._maybe_hold_goal_final(event, session_key, response)
             if not response:
                 logger.debug("[%s] Handler returned empty/None response for %s", self.name, event.source.chat_id)
             else:
