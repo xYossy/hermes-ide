@@ -176,7 +176,9 @@ class TestRuntimeFooterSuppression:
         )
         assert GatewayTurnMixin._runtime_footer_suppressed(self_obj, source) is True
 
-    def test_not_suppressed_without_runtime_footer(self):
+    def test_not_suppressed_without_runtime_footer(self, monkeypatch):
+        import gateway.run as run_mod
+        monkeypatch.setattr(run_mod, "_load_gateway_config", lambda *a, **k: {})
         ov = ChannelOverride()
         config = GatewayConfig(
             platforms={
@@ -192,6 +194,38 @@ class TestRuntimeFooterSuppression:
             chat_id="1234567890",
             thread_id=None,
             parent_chat_id=None,
+        )
+        assert GatewayTurnMixin._runtime_footer_suppressed(self_obj, source) is False
+
+    def test_suppressed_by_display_runtime_footer_false(self, monkeypatch):
+        import gateway.run as run_mod
+        monkeypatch.setattr(
+            run_mod, "_load_gateway_config",
+            lambda *a, **k: {"display": {"runtime_footer": False}},
+        )
+        config = GatewayConfig(
+            platforms={Platform.DISCORD: PlatformConfig(enabled=True, channel_overrides={})},
+        )
+        self_obj = SimpleNamespace(config=config)
+        source = SimpleNamespace(
+            platform=Platform.DISCORD, chat_id="1234567890",
+            thread_id=None, parent_chat_id=None,
+        )
+        assert GatewayTurnMixin._runtime_footer_suppressed(self_obj, source) is True
+
+    def test_not_suppressed_by_display_runtime_footer_true(self, monkeypatch):
+        import gateway.run as run_mod
+        monkeypatch.setattr(
+            run_mod, "_load_gateway_config",
+            lambda *a, **k: {"display": {"runtime_footer": True}},
+        )
+        config = GatewayConfig(
+            platforms={Platform.DISCORD: PlatformConfig(enabled=True, channel_overrides={})},
+        )
+        self_obj = SimpleNamespace(config=config)
+        source = SimpleNamespace(
+            platform=Platform.DISCORD, chat_id="1234567890",
+            thread_id=None, parent_chat_id=None,
         )
         assert GatewayTurnMixin._runtime_footer_suppressed(self_obj, source) is False
 

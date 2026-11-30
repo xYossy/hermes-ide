@@ -1754,14 +1754,31 @@ class GatewayTurnMixin:
         return effort if isinstance(effort, str) and effort else None
 
     def _runtime_footer_suppressed(self, source) -> bool:
-        """Return True when the channel override disables the runtime footer."""
+        """Return True when the runtime footer is off for this chat.
+
+        A channel override wins; otherwise ``display.runtime_footer: false``
+        (globally, or under ``display.platforms.<platform>``) suppresses the
+        footer for every chat on that platform. Without this fallback the
+        display key was accepted but never read, so the footer stayed on no
+        matter what the operator configured.
+        """
         cfg = getattr(self, "config", None)
         if cfg is None or source is None:
             return False
         try:
             from gateway.run import _get_channel_override
             override = _get_channel_override(cfg, source.platform, str(source.chat_id or ""), thread_id=str(source.thread_id) if getattr(source, "thread_id", None) else None, parent_id=str(source.parent_chat_id) if getattr(source, "parent_chat_id", None) else None)
-            return bool(override and override.runtime_footer is False)
+            if override is not None and override.runtime_footer is not None:
+                return override.runtime_footer is False
+        except Exception:
+            pass
+        try:
+            from gateway.display_config import resolve_display_setting
+            from gateway.run import _load_gateway_config, _platform_config_key
+            return resolve_display_setting(
+                _load_gateway_config(), _platform_config_key(source.platform),
+                "runtime_footer", fallback=None,
+            ) is False
         except Exception:
             return False
 
