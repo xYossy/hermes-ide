@@ -26,6 +26,13 @@ from gateway.run_shutdown import _log_suppressed, _notice_target_key, _send_erro
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
 
+# An undeliverable watch event used to be requeued with no delay, so a gateway that could not
+# admit a turn spun the drain loop and answered every cycle in the chat (2026-11-30: ~35
+# duplicate replies at 2.4s intervals). Back off, then give up.
+WATCH_REQUEUE_BASE_S = 15.0
+WATCH_REQUEUE_MAX_S = 60.0
+WATCH_REQUEUE_MAX_ATTEMPTS = 5
+WATCH_REQUEUE_COUNT_KEY = "_watch_requeue_count"
 # A failed /update leaves the previous version running; the full pip/git log stays on the host
 # (`hermes update` re-runs it in the terminal) and only a short tail is quoted in chat.
 _UPDATE_FAILED_NOTICE = (
@@ -1098,6 +1105,16 @@ class GatewayNotificationsMixin:
                     logger.exception("Watch notification injection error")
                     delivered = False
             if delivered is False:
+                attempts = int(evt.get(WATCH_REQUEUE_COUNT_KEY) or 0) + 1
+                if attempts > WATCH_REQUEUE_MAX_ATTEMPTS:
+                    logger.warning(
+                        "Dropping undeliverable watch notification after %s attempts "
+                        "(session=%s platform=%s chat=%s)",
+                        attempts - 1, evt.get("session_id"), evt.get("platform"), evt.get("chat_id"),
+                    )
+                    continue
+                evt[WATCH_REQUEUE_COUNT_KEY] = attempts
+                await asyncio.sleep(min(WATCH_REQUEUE_BASE_S * attempts, WATCH_REQUEUE_MAX_S))
                 completion_queue.put(evt)
 
     def _adapter_by_platform_value(self, platform_name: str):
@@ -1870,10 +1887,11 @@ class GatewayNotificationsMixin:
                 # still delivers the message.
                 if getattr(type(adapter), "delete_message", None) in (None, BasePlatformAdapter.delete_message):
                     try:
-                        from hermes_cli.progress_bridge import push_progress
+                        from hermes_cli.progress_bridge import push_progress, has_queue
                         _line = " ".join(str(message_text or "").split())[:400]
-                        if _line and push_progress(
-                            f"\U0001F4DF {_line}", session_key=watcher.get("session_key"),
+                        _sk = watcher.get("session_key")
+                        if _line and has_queue(session_key=_sk) and push_progress(
+                            f"\U0001F4DF {_line}", session_key=_sk,
                         ):
                             return
                     except Exception:

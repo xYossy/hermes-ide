@@ -858,3 +858,59 @@ async def test_raw_output_modes_are_human_facing(monkeypatch, tmp_path):
         assert "proc_deadbeef" not in text and "[Background process" not in text and "~" not in text
         assert "\x1b[" not in text
         assert "make -j8 all" in text
+
+
+@pytest.mark.asyncio
+async def test_drain_watch_requeues_undeliverable_with_backoff(monkeypatch, tmp_path):
+    import gateway.run_notifications as rn
+
+    runner = _build_runner(monkeypatch, tmp_path, "all")
+    runner._inject_watch_notification = AsyncMock(return_value=False)
+
+    slept = []
+
+    async def fake_sleep(delay):
+        slept.append(delay)
+
+    monkeypatch.setattr(rn.asyncio, "sleep", fake_sleep)
+
+    completion_queue = queue.Queue()
+    evt = _watch_event()
+    completion_queue.put(evt)
+
+    await runner._drain_watch_notifications(completion_queue)
+
+    assert completion_queue.qsize() == 1
+    requeued = completion_queue.get_nowait()
+    assert requeued is evt
+    assert requeued[rn.WATCH_REQUEUE_COUNT_KEY] == 1
+    assert slept == [rn.WATCH_REQUEUE_BASE_S * 1]
+
+
+@pytest.mark.asyncio
+async def test_drain_watch_drops_after_max_attempts(monkeypatch, tmp_path, caplog):
+    import logging
+
+    import gateway.run_notifications as rn
+
+    runner = _build_runner(monkeypatch, tmp_path, "all")
+    runner._inject_watch_notification = AsyncMock(return_value=False)
+
+    slept = []
+
+    async def fake_sleep(delay):
+        slept.append(delay)
+
+    monkeypatch.setattr(rn.asyncio, "sleep", fake_sleep)
+
+    completion_queue = queue.Queue()
+    evt = _watch_event()
+    evt[rn.WATCH_REQUEUE_COUNT_KEY] = rn.WATCH_REQUEUE_MAX_ATTEMPTS
+    completion_queue.put(evt)
+
+    with caplog.at_level(logging.WARNING, logger="gateway.run"):
+        await runner._drain_watch_notifications(completion_queue)
+
+    assert completion_queue.qsize() == 0
+    assert slept == []
+    assert any("Dropping undeliverable watch notification" in r.message for r in caplog.records)
