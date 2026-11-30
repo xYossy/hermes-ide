@@ -380,7 +380,8 @@ async def test_global_opt_out_leaves_no_delivery_listener(monkeypatch):
 
     assert agent._steer_delivery_listeners == []
     assert adapter._send_with_retry.await_count == 0
-    adapter._add_reaction.assert_not_awaited()
+    adapter._add_reaction.assert_awaited_once()
+    assert adapter._add_reaction.await_args.args[1] == "⏩"
 
 
 @pytest.mark.asyncio

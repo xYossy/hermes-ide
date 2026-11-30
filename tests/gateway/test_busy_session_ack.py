@@ -499,7 +499,7 @@ class TestBusyRedirectReceipts:
         assert session_key not in adapter._pending_messages
 
     @pytest.mark.asyncio
-    async def test_global_ack_opt_out_suppresses_both_receipts(self, monkeypatch):
+    async def test_global_ack_opt_out_keeps_reaction_drops_text(self, monkeypatch):
         runner, adapter, agent, source, session_key = self._setup(monkeypatch)
         monkeypatch.setenv("HERMES_GATEWAY_BUSY_ACK_ENABLED", "false")
         event = self._event(source, "m-ack-disabled", "correct course")
@@ -507,8 +507,21 @@ class TestBusyRedirectReceipts:
         assert await runner._handle_active_session_busy_message(event, session_key) is True
 
         agent.redirect.assert_called_once()
-        adapter._add_reaction.assert_not_awaited()
+        adapter._add_reaction.assert_awaited_once_with(event.raw_message, "⏩")
         adapter._send_with_retry.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_global_ack_opt_out_keeps_reaction_drops_text_priority_path(self, monkeypatch):
+        runner, adapter, agent, source, session_key = self._setup(monkeypatch)
+        monkeypatch.setenv("HERMES_GATEWAY_BUSY_ACK_ENABLED", "false")
+        event = self._event(source, "m-ack-disabled-priority", "correct course")
+
+        assert await runner._handle_message(event) is None
+
+        agent.redirect.assert_called_once()
+        adapter._add_reaction.assert_awaited_once_with(event.raw_message, "⏩")
+        adapter._send_with_retry.assert_not_awaited()
+        assert session_key not in adapter._pending_messages
 
     @pytest.mark.asyncio
     async def test_reaction_opt_out_preserves_anchored_ack(self, monkeypatch):

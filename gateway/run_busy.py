@@ -874,7 +874,11 @@ class GatewayBusySessionMixin:
     async def _maybe_react_discord_busy_redirect(
         self, event: MessageEvent, adapter: Any, session_key: str,
     ) -> None:
-        """Best-effort ⏩ on one accepted human Discord redirect."""
+        """Best-effort ⏩ on one accepted human Discord redirect.
+
+        Fires for an accepted human Discord redirect regardless of the
+        busy-ack text switch (HERMES_GATEWAY_BUSY_ACK_ENABLED).
+        """
         if event.source.platform != Platform.DISCORD or getattr(event.source, "is_bot", False):
             return
         reactions_gate = getattr(adapter, "_reactions_enabled", None)
@@ -923,14 +927,18 @@ class GatewayBusySessionMixin:
         force_backgrounded = bool(getattr(outcome, "force_backgrounded", False))
         steered = bool(getattr(outcome, "steered", False))
 
-        # This legacy switch covers both the visible ack and its reaction.
+        # This legacy switch covers the visible ack TEXT only; the steer reaction
+        # is the quiet receipt and deliberately lives outside it.
         busy_ack_enabled = os.environ.get("HERMES_GATEWAY_BUSY_ACK_ENABLED", "true").lower() == "true"
+
+        # The ⏩ reaction is the quiet receipt for an accepted Discord redirect and
+        # must survive the busy-ack text switch: it stays outside the text-ack gate.
+        if is_redirect_mode:
+            await self._maybe_react_discord_busy_redirect(event, adapter, session_key)
+
         if not busy_ack_enabled:
             logger.debug("Busy ack suppressed for session %s", session_key)
             return
-
-        if is_redirect_mode:
-            await self._maybe_react_discord_busy_redirect(event, adapter, session_key)
 
         # Accepted redirects AND released/steered follow-ups are distinct steering
         # inputs, not repeated status pings: each receives an ack even inside the
