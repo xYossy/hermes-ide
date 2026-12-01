@@ -588,6 +588,7 @@ class DiscordHubServer:
                     merged.values(), key=lambda route: route.specificity, reverse=True)
             if key in self._adapters:
                 adapter = self._adapters[key]
+                self._refresh_attach_config(adapter, config)
                 current_scope = getattr(adapter, "_hub_reaction_gate_reload_scope", None)
                 if isinstance(current_scope, dict):
                     current_profile = str(current_scope.get("profile_name") or "default")
@@ -801,6 +802,53 @@ class DiscordHubServer:
             event._gateway_accepted = generation is not None
         return _deliver
 
+    async def _after_client_attached(self, client: Any, token_key: str) -> None:
+        """Recover for one newly attached generation, in delivery order.
+
+        Replay what the hub could not deliver first, then reconcile from Discord
+        history. ``on_ready`` on the hub-side adapter fires once per hub connect,
+        so without the kick here a gateway restart scans nothing — and a message
+        routed to a draining predecessor whose process then died was delivered
+        into a dead socket, not held for replay.
+        """
+        router = getattr(client, "router", None)
+        if router is not None:
+            await router.replay_undelivered()
+        self._kick_missed_message_backfill(token_key)
+
+    def _kick_missed_message_backfill(self, token_key: str) -> None:
+        """Start the hub-side adapter's existing recovery scan, if it has one."""
+        adapter = self._adapters.get(token_key)
+        ensure = getattr(adapter, "_ensure_missed_message_backfill_task", None)
+        enabled = getattr(adapter, "_missed_message_backfill_enabled", None)
+        if not callable(ensure) or not callable(enabled):
+            return
+        try:
+            if enabled():
+                ensure()
+        except Exception:
+            # A recovery kick must never fail the attach that just succeeded.
+            logger.warning(
+                "Discord hub could not start the missed-message backfill", exc_info=True,
+            )
+
+    @staticmethod
+    def _refresh_attach_config(adapter: Any, config: Any) -> None:
+        """Take the attaching gateway's ``missed_message_backfill`` settings.
+
+        A reused hub adapter keeps the config it was created with, so a gateway-side
+        change (channel scope, window) would otherwise never reach the scan. Only that
+        sub-config is refreshed; every other key keeps the hub adapter's own value.
+        """
+        incoming = getattr(config, "extra", None)
+        extra = getattr(getattr(adapter, "config", None), "extra", None)
+        if not isinstance(incoming, dict) or not isinstance(extra, dict):
+            return
+        if "missed_message_backfill" in incoming:
+            extra["missed_message_backfill"] = incoming["missed_message_backfill"]
+        else:
+            extra.pop("missed_message_backfill", None)
+
     async def _serve_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         client: Optional[_Client] = None
         try:
@@ -885,8 +933,7 @@ class DiscordHubServer:
                             "generation_id": generation, "pid": os.getpid(),
                             "token_key": token_key, **attach_result,
                         }})
-                        if client.router is not None:
-                            await client.router.replay_undelivered()
+                        await self._after_client_attached(client, token_key)
                         continue
                     if client is None and method not in {"sync_rpc", "overlap_successors", "browser_sidebar_status"}:
                         raise RuntimeError("attach is required before hub RPC")
