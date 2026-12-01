@@ -110,6 +110,7 @@ class GatewayStartupMixin:
         from gateway.platforms.event import inbound_platform_message_id
 
         drained = 0
+        parked: List[MessageEvent] = []
         queue = getattr(self, "_startup_restore_queue", None) or []
         while queue:
             event = queue.pop(0)
@@ -134,13 +135,51 @@ class GatewayStartupMixin:
                     logger.debug("startup-restore ledger dedupe check failed", exc_info=True)
             if adapter is None or self._is_session_running(session_key):
                 # No live intake for it, or a restored turn already owns the
-                # session: leave it parked — a still-live predecessor or the
-                # platform's own re-delivery owns delivery.
-                queue.append(event)
-                break
+                # session: park it and keep draining the OTHER chats — a second
+                # message from a busy chat used to abort the whole queue, so its
+                # siblings were lost. The re-drain below retries the parked ones.
+                parked.append(event)
+                if adapter is None:
+                    parked.extend(queue)
+                    queue.clear()
+                continue
             if self._dispatch_startup_restore_event(adapter, event, session_key):
                 drained += 1
+        if parked:
+            queue.extend(parked)
+        if queue:
+            self._schedule_startup_restore_redrain()
         return drained
+
+    def _schedule_startup_restore_redrain(
+        self, delay: float = 10.0, attempts: int = 30
+    ) -> None:
+        """Retry parked startup-restore events until the queue empties.
+
+        A parked event belongs to a chat whose turn was still running when the
+        restore drain ran; without a retry it would sit in the process-local
+        queue for the life of the boot.
+        """
+        import asyncio
+
+        existing = getattr(self, "_startup_restore_redrain_task", None)
+        if existing is not None and not existing.done():
+            return
+
+        async def _redrain() -> None:
+            try:
+                for _ in range(attempts):
+                    await asyncio.sleep(delay)
+                    if not getattr(self, "_startup_restore_queue", None):
+                        return
+                    await self._drain_startup_restore_queue()
+            finally:
+                self._startup_restore_redrain_task = None
+
+        try:
+            self._startup_restore_redrain_task = asyncio.create_task(_redrain())
+        except RuntimeError:  # pragma: no cover - no running loop, nothing to schedule
+            logger.debug("startup-restore re-drain not scheduled: no event loop", exc_info=True)
 
     def _dispatch_startup_restore_event(
         self, adapter: Any, event: MessageEvent, session_key: str
