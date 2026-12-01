@@ -33,6 +33,24 @@ type table struct {
 		Record ConfirmationRecord `json:"record"`
 		Want   string             `json:"want"`
 	} `json:"confirmation"`
+	Sort []struct {
+		Name    string         `json:"name"`
+		Mode    string         `json:"mode"`
+		Current string         `json:"current"`
+		Entries []ModelEntry   `json:"entries"`
+		Want    []string       `json:"want"`
+	} `json:"sort"`
+	Catalog []struct {
+		Name    string          `json:"name"`
+		Payload json.RawMessage `json:"payload"`
+		Want    []CatalogEntry  `json:"want"`
+	} `json:"catalog"`
+	Note []struct {
+		Name    string     `json:"name"`
+		Entry   ModelEntry `json:"entry"`
+		Current bool       `json:"current"`
+		Want    string     `json:"want"`
+	} `json:"note"`
 }
 
 func loadTable(t *testing.T) table {
@@ -45,9 +63,9 @@ func loadTable(t *testing.T) table {
 	if err := json.Unmarshal(raw, &tbl); err != nil {
 		t.Fatalf("decode shared table: %v", err)
 	}
-	if len(tbl.Parse) == 0 || len(tbl.Listing) == 0 || len(tbl.Picker) == 0 || len(tbl.Confirmation) == 0 {
-		t.Fatalf("shared table missing sections: parse=%d listing=%d picker=%d confirmation=%d",
-			len(tbl.Parse), len(tbl.Listing), len(tbl.Picker), len(tbl.Confirmation))
+	if len(tbl.Parse) == 0 || len(tbl.Listing) == 0 || len(tbl.Picker) == 0 || len(tbl.Confirmation) == 0 || len(tbl.Sort) == 0 || len(tbl.Catalog) == 0 || len(tbl.Note) == 0 {
+		t.Fatalf("shared table missing sections: parse=%d listing=%d picker=%d confirmation=%d sort=%d catalog=%d note=%d",
+			len(tbl.Parse), len(tbl.Listing), len(tbl.Picker), len(tbl.Confirmation), len(tbl.Sort), len(tbl.Catalog), len(tbl.Note))
 	}
 	return tbl
 }

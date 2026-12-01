@@ -15,6 +15,13 @@
 //	 "warning":"","scope":"global","global_error":"","labels":{…}}
 //	  → the post-switch confirmation text.
 //
+//	{"op":"sort","mode":"price","current":"m1",
+//	 "entries":[{"id":"m","price":1.5,"in":1.5,"out":1.5,"context":200000}]}
+//	  → the ordered list of model IDs as a JSON array (current pinned first).
+//
+//	{"op":"note","entry":{"id":"m","price":0,"in":0,"out":0,"context":200000},"current":true}
+//	  → the one-line select-option description string.
+//
 // Production surfaces do not shell out to this binary: hermes_cli/modelcmd.py
 // is the twin the runtime calls (pip/docker deployments carry no Go
 // toolchain). The contract test in tests/hermes_cli/test_modelcmd_contract.py
@@ -74,6 +81,51 @@ func run(stdin io.Reader, stdout, stderr io.Writer) int {
 		return emit(enc, modelcmd.PickerOptions(
 			rows, stringValue(req["current_provider"]),
 			intValue(req["max_providers"]), intValue(req["max_models"])))
+	case "sort":
+		raw, err := json.Marshal(req)
+		if err != nil {
+			fmt.Fprintf(stderr, "modelcmd: bad sort request: %v\n", err)
+			return 2
+		}
+		var sortReq struct {
+			Mode    string                `json:"mode"`
+			Current string                `json:"current"`
+			Entries []modelcmd.ModelEntry `json:"entries"`
+		}
+		if err := json.Unmarshal(raw, &sortReq); err != nil {
+			fmt.Fprintf(stderr, "modelcmd: bad sort request: %v\n", err)
+			return 2
+		}
+		return emit(enc, modelcmd.SortModels(sortReq.Entries, sortReq.Mode, sortReq.Current))
+	case "note":
+		raw, err := json.Marshal(req)
+		if err != nil {
+			fmt.Fprintf(stderr, "modelcmd: bad note request: %v\n", err)
+			return 2
+		}
+		var noteReq struct {
+			Entry   modelcmd.ModelEntry `json:"entry"`
+			Current bool                `json:"current"`
+		}
+		if err := json.Unmarshal(raw, &noteReq); err != nil {
+			fmt.Fprintf(stderr, "modelcmd: bad note request: %v\n", err)
+			return 2
+		}
+		return emit(enc, modelcmd.PickerOptionNote(noteReq.Entry, noteReq.Current))
+	case "catalog":
+		// payload may arrive as a JSON string or a raw object/array; accept both.
+		var payload []byte
+		if s, ok := req["payload"].(string); ok {
+			payload = []byte(s)
+		} else {
+			b, err := json.Marshal(req["payload"])
+			if err != nil {
+				fmt.Fprintf(stderr, "modelcmd: bad catalog payload: %v\n", err)
+				return 2
+			}
+			payload = b
+		}
+		return emit(enc, modelcmd.EntriesFromCatalog(payload))
 	default:
 		fmt.Fprintf(stderr, "modelcmd: unknown op %q\n", req["op"])
 		return 3

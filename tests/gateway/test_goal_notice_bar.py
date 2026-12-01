@@ -17,7 +17,8 @@ class FakeAdapter:
     async def send(self, chat_id, content, reply_to=None, metadata=None):
         self.calls.append({"chat_id": chat_id, "content": content,
                            "reply_to": reply_to, "metadata": metadata})
-        return SimpleNamespace(success=True)
+        self._next = getattr(self, "_next", 0) + 1
+        return SimpleNamespace(success=True, message_id=f"m{self._next}")
 
 
 def _source():
@@ -44,7 +45,7 @@ async def test_bar_present_no_send():
     runner, adapter, store = _runner()
     with patch.object(GatewayRunner, "async_session_store", new_callable=PropertyMock) as prop, \
          patch("gateway.goal_bar.goal_bubble_message_id", return_value="bubble-1") as gb, \
-         patch("hermes_cli.progress_bridge.push_progress", return_value=True) as pp:
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress", return_value=True) as pp:
         prop.return_value = store
         await runner._send_goal_status_notice(_source(), "🚫 paused: x")
     assert adapter.calls == []
@@ -57,7 +58,7 @@ async def test_push_false_still_no_send():
     runner, adapter, store = _runner()
     with patch.object(GatewayRunner, "async_session_store", new_callable=PropertyMock) as prop, \
          patch("gateway.goal_bar.goal_bubble_message_id", return_value="bubble-1"), \
-         patch("hermes_cli.progress_bridge.push_progress", return_value=False) as pp:
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress", return_value=False) as pp:
         prop.return_value = store
         await runner._send_goal_status_notice(_source(), "✓ done")
     assert adapter.calls == []
@@ -69,7 +70,7 @@ async def test_no_bar_sends_once():
     runner, adapter, store = _runner()
     with patch.object(GatewayRunner, "async_session_store", new_callable=PropertyMock) as prop, \
          patch("gateway.goal_bar.goal_bubble_message_id", return_value=None), \
-         patch("hermes_cli.progress_bridge.push_progress") as pp:
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress") as pp:
         prop.return_value = store
         await runner._send_goal_status_notice(_source(), "↻ Goal continuing",
                                               non_conversational=False)
@@ -83,7 +84,7 @@ async def test_newlines_single_line():
     runner, adapter, store = _runner()
     with patch.object(GatewayRunner, "async_session_store", new_callable=PropertyMock) as prop, \
          patch("gateway.goal_bar.goal_bubble_message_id", return_value="bubble-1"), \
-         patch("hermes_cli.progress_bridge.push_progress", return_value=True) as pp:
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress", return_value=True) as pp:
         prop.return_value = store
         await runner._send_goal_status_notice(_source(), "line1\nline2")
     pushed = pp.call_args.args[0]
@@ -99,10 +100,26 @@ async def test_achieved_sends_held_text_once():
          patch("gateway.goal_bar.load_held_final", return_value="Die Antwort") as load, \
          patch("gateway.goal_bar.clear_held_final") as clear, \
          patch("gateway.goal_bar.goal_bubble_message_id", return_value="b1"), \
-         patch("hermes_cli.progress_bridge.push_progress") as pp:
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress") as pp:
         prop.return_value = store
         await runner._send_goal_status_notice(_source(), "✓ Goal achieved: done")
     assert len(adapter.calls) == 1
     assert adapter.calls[0]["content"] == "Die Antwort"
     assert clear.call_count == 1
+    assert pp.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_birth_no_bar_sends_flattened_notice_once():
+    runner, adapter, store = _runner()
+    with patch.object(GatewayRunner, "async_session_store", new_callable=PropertyMock) as prop, \
+         patch("gateway.goal_bar.goal_bubble_message_id", return_value=None), \
+         patch("gateway.goal_bar.plan_notice", return_value={"birth": True, "line": "↻ Goal continuing"}), \
+         patch("gateway.goal_bar.remember_goal_bubble") as remember, \
+         patch("hermes_cli.progress_bridge.has_queue", return_value=True), patch("hermes_cli.progress_bridge.push_progress") as pp:
+        prop.return_value = store
+        await runner._send_goal_status_notice(_source(), "↻ Goal continuing")
+    assert len(adapter.calls) == 1
+    assert adapter.calls[0]["content"] == "↻ Goal continuing"
+    assert remember.call_count == 1
     assert pp.call_count == 0

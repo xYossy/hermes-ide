@@ -241,3 +241,48 @@ async def test_no_arg_model_refreshes_cache_and_shows_refresh_notice(monkeypatch
     assert adapter.sent and "refreshing models" in adapter.sent[0]
     assert "395769211244511234" in adapter.sent[0]
     assert adapter.deleted == ["notice-1"]  # notice cleaned up behind the picker
+
+
+@pytest.mark.asyncio
+async def test_send_model_picker_keeps_provider_models_untruncated(monkeypatch):
+    """A provider row carrying 60 model ids must reach the picker intact (not
+    trimmed to the text-listing default of 50), so a price sort can surface the
+    cheapest model in large catalogs."""
+    import gateway.run as gateway_run
+
+    monkeypatch.setattr(
+        "hermes_cli.model_switch_providers.list_picker_providers",
+        lambda *a, **k: [{"slug": "prov", "name": "Prov",
+                          "models": [f"m{i}" for i in range(60)], "total_models": 60}],
+    )
+
+    class _Adapter:
+        def __init__(self):
+            self.captured = None
+
+        async def send_model_picker(self, **kwargs):
+            self.captured = kwargs.get("providers")
+            from gateway.platforms.base import SendResult
+            return SendResult(success=True, message_id="picker-1")
+
+    adapter = _Adapter()
+    runner = _make_runner()
+    runner._delivery_adapter_for = lambda source: adapter
+    runner._thread_metadata_for_source = lambda source, anchor=None: {}
+    runner._reply_anchor_for_event = lambda event: None
+
+    source = _make_source()
+    session_key = build_session_key(source)
+    listing_kwargs = {
+        "current_provider": "prov", "current_base_url": "", "current_model": "m0",
+        "user_providers": None, "custom_providers": None, "excluded_providers": None,
+    }
+
+    result = await runner._send_model_picker(
+        _make_event("/model"), source, adapter, session_key, listing_kwargs,
+        AsyncMock(),
+    )
+
+    assert result is True
+    assert adapter.captured is not None
+    assert len(adapter.captured[0]["models"]) == 60

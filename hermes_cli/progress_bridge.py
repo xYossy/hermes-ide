@@ -67,6 +67,22 @@ def clear_bubble(*, session_key: Optional[str] = None) -> None:
             _BUBBLE_BY_SESSION.pop(str(session_key), None)
 
 
+def unregister_bubble(*, session_key: Optional[str] = None,
+                      session_id: Optional[str] = None) -> None:
+    """Drop the progress-queue entry for *session_key* / *session_id* when the turn ends.
+
+    Mirrors ``unregister_progress_queue``'s key-popping for the bubble-named
+    surface: removes exactly those keys from ``_BY_SESSION`` under ``_LOCK``.
+    Idempotent, never raises, and clears nothing when the keys are absent or
+    unknown (no ``_LAST`` fallback touch).
+    """
+    try:
+        with _LOCK:
+            for key in (session_key, session_id):
+                if key:
+                    _BY_SESSION.pop(str(key), None)
+    except Exception:  # pragma: no cover - defensive, must never raise
+        pass
 def register_progress_queue(*, queue: Any, session_key: Optional[str] = None,
                             session_id: Optional[str] = None) -> None:
     """Register the live progress queue of a running turn (called by the gateway)."""

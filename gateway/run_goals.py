@@ -164,6 +164,46 @@ class GatewayGoalsMixin:
             logger.debug("goal continuation: no adapter for %s", getattr(source, "platform", None))
         return adapter
 
+    async def _release_held_goal_answer(self, source: Any, session_id: Any) -> bool:
+        """Release a withheld goal answer, if any. Idempotent and fail-open."""
+        try:
+            from gateway import goal_bar as _goal_bar
+            held = _goal_bar.load_held_final(session_id)
+            if not held:
+                return False
+            # A withheld answer belongs to one chat. Skip (and clear) when the
+            # stored chat differs from the releasing turn's chat.
+            if isinstance(held, dict):
+                held_chat = held.get("chat_id")
+                held_text = held.get("text")
+            elif isinstance(held, (tuple, list)):
+                held_chat = held[0] if len(held) > 1 else None
+                held_text = held[1] if len(held) > 1 else held[0]
+            else:
+                held_chat = None
+                held_text = held
+            if held_chat not in (None, "") and str(held_chat) != str(getattr(source, "chat_id", None)):
+                _goal_bar.clear_held_final(session_id)
+                return False
+            if not held_text:
+                _goal_bar.clear_held_final(session_id)
+                return False
+            _goal_bar.clear_held_final(session_id)
+            adapter = self._adapter_for_source(source)
+            if not adapter:
+                return False
+            try:
+                await adapter.send(
+                    getattr(source, "chat_id", None),
+                    held_text,
+                    metadata=self._thread_metadata_for_source(source),
+                )
+                return True
+            except Exception:
+                return False
+        except Exception:
+            return False
+
     async def _send_goal_status_notice(
         self, source: Any, message: str, *, non_conversational: bool = False
     ) -> None:
@@ -179,8 +219,9 @@ class GatewayGoalsMixin:
             logger.debug("goal continuation: no adapter for %s", getattr(source, "platform", None))
             return
 
-        # When this session already owns a goal bar, the verdict notice belongs
-        # in that bar, not as a chat message.
+        _GOAL_NOTICE_CHARS = "🎯↻✓⏸✗🚫"
+        is_goal_notice = bool(message) and str(message)[:1] in _GOAL_NOTICE_CHARS
+
         try:
             session_entry = await self.async_session_store.get_or_create_session(
                 source,
@@ -188,15 +229,60 @@ class GatewayGoalsMixin:
             )
             sid = getattr(session_entry, "session_id", None)
             from gateway import goal_bar as _goal_bar
-            if str(message).startswith("✓"):
-                _held = _goal_bar.load_held_final(sid)
-                if _held:
-                    _goal_bar.clear_held_final(sid)
-                    await adapter.send(source.chat_id, _held,
-                                       metadata=self._thread_metadata_for_source(source))
-                    return
 
-            if _goal_bar.goal_bubble_message_id(session_id=sid):
+            # Run-ending notices (anything but ↻) release a withheld answer.
+            if is_goal_notice and not str(message).startswith("↻"):
+                await self._release_held_goal_answer(source, sid)
+
+            has_bar = bool(_goal_bar.goal_bubble_message_id(session_id=sid, chat_id=getattr(source, "chat_id", None)))
+
+            if is_goal_notice:
+                plan = _goal_bar.plan_notice(has_bar=has_bar, notice=message)
+                line = plan.get("line") or ""
+                if line:
+                    if plan.get("birth"):
+                        try:
+                            routing_key = self._session_key_for_source(source)
+                        except Exception:
+                            routing_key = None
+                        meta = {}
+                        try:
+                            tm = self._thread_metadata_for_source(source)
+                            if tm:
+                                meta.update(tm)
+                        except Exception:
+                            meta = {}
+                        meta["non_conversational_history"] = True
+                        meta["_interim_send"] = True
+                        try:
+                            res = await adapter.send(source.chat_id, line, metadata=meta)
+                        except Exception:
+                            res = None
+                        mid = getattr(res, "message_id", None) if res is not None else None
+                        if mid is not None:
+                            _goal_bar.remember_goal_bubble(
+                                session_id=sid,
+                                chat_id=source.chat_id,
+                                message_id=mid,
+                            )
+                            return
+                        # fall through to plain send on failure
+                    else:
+                        try:
+                            routing_key = self._session_key_for_source(source)
+                        except Exception:
+                            routing_key = None
+                        from hermes_cli import progress_bridge
+
+                        if progress_bridge.has_queue(session_key=routing_key, session_id=sid):
+                            progress_bridge.push_progress(
+                                line,
+                                session_key=routing_key,
+                                session_id=sid,
+                            )
+                        return
+            elif has_bar:
+                # Non-goal notices keep today's behaviour.
                 one_line = " · ".join(
                     part.strip()
                     for part in str(message).splitlines()
@@ -210,11 +296,12 @@ class GatewayGoalsMixin:
                     routing_key = None
                 from hermes_cli import progress_bridge
 
-                progress_bridge.push_progress(
-                    one_line,
-                    session_key=routing_key,
-                    session_id=sid,
-                )
+                if progress_bridge.has_queue(session_key=routing_key, session_id=sid):
+                    progress_bridge.push_progress(
+                        one_line,
+                        session_key=routing_key,
+                        session_id=sid,
+                    )
                 return
         except Exception:
             pass
@@ -270,7 +357,19 @@ class GatewayGoalsMixin:
         except Exception:
             session_key = None
 
-        if session_key and hasattr(adapter, "register_post_delivery_callback"):
+        # When there is no bar yet, the birth must exist before the continuation
+        # turn starts, so deliver directly instead of deferring.
+        _has_bar = True
+        try:
+            session_entry = await self.async_session_store.get_or_create_session(source)
+            sid = getattr(session_entry, "session_id", None)
+            from gateway import goal_bar as _goal_bar
+            _has_bar = bool(_goal_bar.goal_bubble_message_id(session_id=sid, chat_id=getattr(source, "chat_id", None)))
+        except Exception:
+            # No session store / lookup failure: keep the original deferral.
+            _has_bar = True
+
+        if _has_bar and session_key and hasattr(adapter, "register_post_delivery_callback"):
             try:
                 generation = None
                 active = getattr(adapter, "_active_sessions", {}).get(session_key)
@@ -360,6 +459,10 @@ class GatewayGoalsMixin:
 
         mgr = GoalManager(session_id=sid, default_max_turns=max_turns)
         if not mgr.is_active():
+            try:
+                await self._release_held_goal_answer(source, sid)
+            except Exception:
+                pass
             return
 
         try:
@@ -396,6 +499,10 @@ class GatewayGoalsMixin:
             await self._defer_goal_status_notice_after_delivery(source, msg)
 
         if not decision.get("should_continue"):
+            try:
+                await self._release_held_goal_answer(source, sid)
+            except Exception:
+                pass
             return
 
         prompt = decision.get("continuation_prompt") or ""

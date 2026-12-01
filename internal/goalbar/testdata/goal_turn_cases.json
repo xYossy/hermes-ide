@@ -1,0 +1,142 @@
+{
+  "contract": {
+    "held_line_prefix": "◆ ",
+    "held_line_limit": 200,
+    "notice_limit": 300
+  },
+  "turn_cases": [
+    {
+      "name": "no goal",
+      "in": {
+        "goal_active": false,
+        "suppressible": true,
+        "has_bar": true,
+        "response": "hi"
+      },
+      "out": {
+        "hold": false,
+        "birth": false,
+        "line": ""
+      }
+    },
+    {
+      "name": "goal + suppressible turn with bar",
+      "in": {
+        "goal_active": true,
+        "suppressible": true,
+        "has_bar": true,
+        "response": "hi"
+      },
+      "out": {
+        "hold": true,
+        "birth": false,
+        "line": "◆ hi"
+      }
+    },
+    {
+      "name": "goal + suppressible turn without bar (birth)",
+      "in": {
+        "goal_active": true,
+        "suppressible": true,
+        "has_bar": false,
+        "response": "hi"
+      },
+      "out": {
+        "hold": true,
+        "birth": true,
+        "line": "◆ hi"
+      }
+    },
+    {
+      "name": "goal + internal continuation",
+      "in": {
+        "goal_active": true,
+        "suppressible": true,
+        "has_bar": true,
+        "response": "hi"
+      },
+      "out": {
+        "hold": true,
+        "birth": false,
+        "line": "◆ hi"
+      }
+    },
+    {
+      "name": "goal + suppressible false (media, held false)",
+      "in": {
+        "goal_active": true,
+        "suppressible": false,
+        "has_bar": true,
+        "response": "hi"
+      },
+      "out": {
+        "hold": false,
+        "birth": false,
+        "line": ""
+      }
+    },
+    {
+      "name": "response with newlines tabs Cf flattened",
+      "in": {
+        "goal_active": true,
+        "suppressible": true,
+        "has_bar": true,
+        "response": "a\nb\tc‮d"
+      },
+      "out": {
+        "hold": true,
+        "birth": false,
+        "line": "◆ a b c d"
+      }
+    },
+    {
+      "name": "long response truncated",
+      "in": {
+        "goal_active": true,
+        "suppressible": true,
+        "has_bar": true,
+        "response": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "out": {
+        "hold": true,
+        "birth": false,
+        "line": "◆ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+      }
+    }
+  ],
+  "notice_cases": [
+    {
+      "name": "notice with bar",
+      "in": {
+        "has_bar": true,
+        "notice": "line1\nline2"
+      },
+      "out": {
+        "birth": false,
+        "line": "line1 line2"
+      }
+    },
+    {
+      "name": "notice without bar (birth)",
+      "in": {
+        "has_bar": false,
+        "notice": "hello"
+      },
+      "out": {
+        "birth": true,
+        "line": "hello"
+      }
+    },
+    {
+      "name": "empty notice",
+      "in": {
+        "has_bar": true,
+        "notice": "   \n\t  "
+      },
+      "out": {
+        "birth": false,
+        "line": ""
+      }
+    }
+  ]
+}

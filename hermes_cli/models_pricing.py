@@ -269,6 +269,78 @@ _STATIC_PRICING_SCOPES = {
 }
 
 
+def _resolve_catalog_provider_config(provider: str) -> tuple[str, str]:
+    """Resolve (base_url, api_key) for a provider whose listing carries pricing."""
+    try:
+        from hermes_cli.config_effective import load_user_config_effective
+
+        cfg = load_user_config_effective()
+    except Exception:
+        cfg = {}
+    entry = None
+    providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    if isinstance(providers, dict) and isinstance(providers.get(provider), dict):
+        entry = providers.get(provider)
+    if not isinstance(entry, dict):
+        for cp in cfg.get("custom_providers") or []:
+            if isinstance(cp, dict) and (
+                str(cp.get("name") or "").strip().lower() == str(provider).strip().lower()
+                or str(cp.get("provider_key") or "").strip().lower() == str(provider).strip().lower()
+            ):
+                entry = cp
+                break
+    if not isinstance(entry, dict):
+        return "", ""
+    base_url = str(entry.get("base_url") or entry.get("url") or entry.get("api") or "").strip()
+    api_key = str(entry.get("api_key") or "").strip()
+    key_env = str(entry.get("key_env") or entry.get("api_key_env") or "").strip()
+    if not api_key and key_env:
+        api_key = os.getenv(key_env, "").strip()
+    return base_url, api_key
+
+
+def _fetch_catalog_pricing(provider: str, *, force_refresh: bool = False) -> dict[str, dict[str, str]]:
+    """Generic fetcher for providers whose ``/models`` listing carries pricing
+    (OpenRouter shape: ``pricing.prompt`` / ``pricing.completion`` / ``context_length``)."""
+    base_url, api_key = _resolve_catalog_provider_config(provider)
+    if not base_url or not api_key:
+        return {}
+    cache_key = base_url.rstrip("/") + _pricing_auth_fingerprint(api_key)
+    if not force_refresh:
+        cached = _cached_catalog(cache_key)
+        if cached is not None:
+            _remember_provider_cache_key(provider, cache_key)
+            return cached
+    from hermes_cli.models import _HERMES_USER_AGENT
+
+    url = base_url.rstrip("/") + "/models"
+    headers = {"Accept": "application/json", "User-Agent": _HERMES_USER_AGENT, "Authorization": f"Bearer {api_key}"}
+    payload = _get_json(url, headers, 8.0)
+    if payload is None:
+        _remember_provider_cache_key(provider, cache_key)
+        return _cache_catalog(cache_key, {})
+    from hermes_cli.modelcmd import entries_from_catalog
+
+    entries = entries_from_catalog(payload) or []
+    if not entries or not any(bool(e.get("priced")) for e in entries):
+        _remember_provider_cache_key(provider, cache_key)
+        return _cache_catalog(cache_key, {})
+    result: dict[str, dict[str, str]] = {}
+    for e in entries:
+        mid = e.get("id")
+        if not mid:
+            continue
+        row = {
+            "prompt": str(float(e.get("in", 0)) / 1_000_000),
+            "completion": str(float(e.get("out", 0)) / 1_000_000),
+        }
+        if int(e.get("context", 0) or 0) > 0:
+            row["context"] = str(int(e.get("context", 0)))
+        result[str(mid)] = row
+    _remember_provider_cache_key(provider, cache_key)
+    return _cache_catalog(cache_key, result)
+
+
 def pricing_cache_scope(provider: str, *, current_provider: str = "", current_base_url: str = "") -> str:
     """The current endpoint identity a provider's pricing cache is keyed on. Resolves local configuration
     only, never fetches: picker prewarm single-flight uses it so an endpoint rotation can start a new
@@ -280,6 +352,9 @@ def pricing_cache_scope(provider: str, *, current_provider: str = "", current_ba
         return static()
     if normalized == "deepinfra":
         return _deepinfra_catalog_url()[0]
+    base_url, api_key = _resolve_catalog_provider_config(normalized)
+    if base_url and api_key:
+        return base_url.rstrip("/") + _pricing_auth_fingerprint(api_key)
     return ""
 
 
@@ -292,6 +367,10 @@ def _cached_only_pricing(normalized: str) -> dict[str, dict[str, str]]:
     cache_key = _pricing_provider_cache_keys.get((_pricing_profile_key(), normalized))
     if cache_key is None and normalized in ("openrouter", "ai-gateway", "fireworks"):
         cache_key = _STATIC_PRICING_SCOPES[normalized]()
+    if cache_key is None:
+        base_url, api_key = _resolve_catalog_provider_config(normalized)
+        if base_url and api_key:
+            cache_key = base_url.rstrip("/") + _pricing_auth_fingerprint(api_key)
     return (_cached_catalog(cache_key) or {}) if cache_key else {}
 
 
@@ -307,7 +386,12 @@ def get_pricing_for_provider(
     if cached_only:
         return _cached_only_pricing(normalized)
     fetcher = _PRICING_FETCHERS.get(normalized)
-    return fetcher(force_refresh=force_refresh) if fetcher else {}
+    if fetcher is None:
+        base_url, api_key = _resolve_catalog_provider_config(normalized)
+        if base_url and api_key:
+            return _fetch_catalog_pricing(normalized, force_refresh=force_refresh)
+        return {}
+    return fetcher(force_refresh=force_refresh)
 
 
 def _fireworks_pricing_from_models_dev(*, force_refresh: bool = False) -> dict[str, dict[str, str]]:

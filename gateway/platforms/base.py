@@ -2067,32 +2067,98 @@ class BasePlatformAdapter(ABC):
             if self._pending_text_batch_tasks.get(key) is current_task:
                 self._pending_text_batch_tasks.pop(key, None)
 
-    def _maybe_hold_goal_final(self, event, session_key, response):
-        """Return None for an internal continuation turn of a running /goal.
+    async def _maybe_hold_goal_final(self, event, session_key, response):
+        """Hold an internal continuation turn's answer out of the chat.
 
-        One bar owns the whole run, so its intermediate answers belong in that bar as a
-        line. Fail-open: anything unexpected returns the response untouched.
+        Returns None when held (answer saved + pushed into the bar), else the
+        response untouched. Fail-open in every direction.
         """
         try:
-            if not response or not getattr(event.source, "internal", False):
+            if not response:
                 return response
+            internal = bool(getattr(event, "internal", False))
+            suppressible = "MEDIA:" not in str(response)
             store = getattr(self, "_session_store", None)
-            if not store:
-                return response
-            peek = getattr(store, "peek_session_id", None)
+            peek = getattr(store, "peek_session_id", None) if store else None
             sid = peek(session_key) if callable(peek) else None
+
+            from gateway import goal_bar as _goal_bar
+            goal_active = _goal_bar.goal_running(sid) if sid else False
+            has_bar = bool(_goal_bar.goal_bubble_message_id(session_id=sid, chat_id=getattr(event.source, "chat_id", None))) if sid else False
+
+            plan = _goal_bar.plan_turn(
+                goal_active=goal_active,
+                suppressible=suppressible,
+                has_bar=has_bar,
+                response=response,
+            )
+            if not plan.get("hold"):
+                # Not held: a reply that actually reached the chat must never
+                # resurface later as a "final". Only the not-suppressible path
+                # (e.g. a media answer) really delivers, so only that clears.
+                if (not suppressible) and goal_active and sid:
+                    _goal_bar.clear_held_final(sid)
+                    if has_bar:
+                        note = _goal_bar.HELD_LINE_PREFIX + _goal_bar._one_line(response, _goal_bar.HELD_LINE_LIMIT)
+                        try:
+                            from hermes_cli import progress_bridge
+
+                            if progress_bridge.has_queue(session_key=session_key, session_id=sid):
+                                progress_bridge.push_progress(note, session_key=session_key, session_id=sid)
+                        except Exception:
+                            pass
+                return response
+
             if not sid:
                 return response
-            from gateway.goal_bar import goal_bubble_message_id
-            if not goal_bubble_message_id(session_id=sid):
-                return response
-            from hermes_cli.progress_bridge import push_progress
-            from gateway.goal_bar import save_held_final
-            save_held_final(sid, str(response))
-            line = " ".join(str(response).split())[:200]
-            if line:
-                push_progress("◆ " + line, session_key=session_key, session_id=sid)
-            return None
+            _goal_bar.save_held_final(sid, str(response), chat_id=getattr(event.source, "chat_id", None))
+
+            line = plan.get("line") or ""
+            if not line:
+                return None
+
+            if plan.get("birth"):
+                # Birth the bar with one message carrying the held line.
+                meta = {}
+                try:
+                    tm = _thread_metadata_for_event(event)
+                    if tm:
+                        meta.update(tm)
+                except Exception:
+                    meta = {}
+                meta.update({"non_conversational_history": True, "_interim_send": True})
+                try:
+                    res = await self.send(
+                        getattr(event.source, "chat_id", None), line, metadata=meta
+                    )
+                except Exception:
+                    res = None
+                mid = getattr(res, "message_id", None) if res is not None else None
+                if mid is None:
+                    # Birth failed: do not leave a held answer with no bar.
+                    _goal_bar.clear_held_final(sid)
+                    return response
+                _goal_bar.remember_goal_bubble(
+                    session_id=sid,
+                    chat_id=getattr(event.source, "chat_id", None),
+                    message_id=mid,
+                )
+                return None
+
+            # Bar already exists: push the line into it.
+            try:
+                from hermes_cli import progress_bridge
+
+                if progress_bridge.has_queue(session_key=session_key, session_id=sid):
+                    pushed = progress_bridge.push_progress(line, session_key=session_key, session_id=sid)
+                    if pushed:
+                        return None
+            except Exception:
+                pass
+            # No live queue / push did not land: do not hold the answer with no
+            # rendering target; deliver it normally.
+            _goal_bar.clear_held_final(sid)
+            return response
         except Exception:
             logger.debug("[%s] goal final hold failed", self.name, exc_info=True)
             return response
@@ -3822,7 +3888,7 @@ class BasePlatformAdapter(ABC):
                 logger.info("[%s] Suppressing stale response for interrupted session %s", self.name,
                             session_key)
                 response = None
-            response = self._maybe_hold_goal_final(event, session_key, response)
+            response = await self._maybe_hold_goal_final(event, session_key, response)
             if not response:
                 logger.debug("[%s] Handler returned empty/None response for %s", self.name, event.source.chat_id)
             else:

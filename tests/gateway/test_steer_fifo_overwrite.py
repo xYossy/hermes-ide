@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from gateway.run import _AGENT_PENDING_SENTINEL
-from tests.gateway.test_steer_command import (
+from tests.gateway.steer_fixtures import (
     _make_event,
     _make_runner,
     _session_entry,
@@ -61,17 +61,16 @@ async def test_steer_pending_sentinel_preserves_fifo_head():
 
     _prequeue(runner, adapter, sk)
 
-    result = await runner._handle_message(
-        _make_event("/steer wait up", channel_context="ctx3", message_id="m3")
+    result = await runner._handle_active_session_busy_message(
+        _make_event("/steer wait up", channel_context="ctx3", message_id="m3"), sk
     )
-    assert result is not None
-    assert "queued" in result.lower()
+    assert result is True
 
     # Q1 still in slot, Q2 in overflow, Q3 appended to overflow — order preserved
     assert adapter._pending_messages[sk].text == "Q1"
     overflow = runner._queued_events[sk]
     texts = [msg.text for msg in overflow]
-    assert texts == ["Q2", "wait up"], f"FIFO order broken: {texts}"
+    assert texts == ["Q2", "/steer wait up"], f"FIFO order broken: {texts}"
 
 
 @pytest.mark.asyncio
@@ -85,13 +84,12 @@ async def test_steer_no_steer_method_preserves_fifo_head():
 
     _prequeue(runner, adapter, sk)
 
-    result = await runner._handle_message(
-        _make_event("/steer fallback", channel_context="ctx3", message_id="m3")
+    result = await runner._handle_active_session_busy_message(
+        _make_event("/steer fallback", channel_context="ctx3", message_id="m3"), sk
     )
-    assert result is not None
-    assert "queued" in result.lower()
+    assert result is True
 
     assert adapter._pending_messages[sk].text == "Q1"
     overflow = runner._queued_events[sk]
     texts = [msg.text for msg in overflow]
-    assert texts == ["Q2", "fallback"], f"FIFO order broken: {texts}"
+    assert texts == ["Q2", "/steer fallback"], f"FIFO order broken: {texts}"

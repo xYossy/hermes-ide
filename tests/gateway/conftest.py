@@ -197,10 +197,11 @@ def _ensure_discord_mock() -> None:
             self.callback = None
 
     class _FakeSelectOption:
-        def __init__(self, *, label=None, value=None, description=None, **_):
+        def __init__(self, *, label=None, value=None, description=None, default=None, **_):
             self.label = label
             self.value = value
             self.description = description
+            self.default = default
     discord_mod.SelectOption = _FakeSelectOption
 
     # AudioSource: real class so VoiceMixer(discord.AudioSource) can subclass

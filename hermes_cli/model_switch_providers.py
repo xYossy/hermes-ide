@@ -208,6 +208,51 @@ def prewarm_picker_cache_async() -> Optional["_threading.Thread"]:
     return t
 
 
+_prewarm_pricing_done: set = set()
+_prewarm_pricing_lock = _threading.Lock()
+
+
+def prewarm_picker_pricing_async(provider_slugs) -> Optional["_threading.Thread"]:
+    """Warm the price cache in a daemon thread for up to 8 providers.
+
+    Fire-and-forget, at most once per process per provider set, fully
+    exception-isolated. Refreshes the models.dev registry when older than
+    its TTL by calling fetch_models_dev with network allowed.
+    """
+    try:
+        slugs = [str(s).strip() for s in (provider_slugs or []) if str(s).strip()]
+    except Exception:
+        slugs = []
+    slugs = list(dict.fromkeys(slugs))[:8]
+    key = frozenset(slugs)
+    with _prewarm_pricing_lock:
+        if key in _prewarm_pricing_done:
+            return None
+        _prewarm_pricing_done.add(key)
+
+    def _warm() -> None:
+        try:
+            from agent import models_dev
+
+            models_dev.fetch_models_dev(allow_network=True)
+        except Exception:
+            logger.debug("models.dev refresh failed", exc_info=True)
+        try:
+            from hermes_cli import models_pricing
+
+            for slug in slugs:
+                try:
+                    models_pricing.get_pricing_for_provider(slug)
+                except Exception:
+                    logger.debug("pricing prewarm failed for %s", slug, exc_info=True)
+        except Exception:
+            logger.debug("pricing prewarm failed", exc_info=True)
+
+    t = _threading.Thread(target=_warm, daemon=True, name="picker-pricing-prewarm")
+    t.start()
+    return t
+
+
 def _prefetch_provider_models_parallel(provider_slugs: list[str]) -> None:
     """Fetch stale/missing provider catalogs in parallel before the serial picker loop.
 

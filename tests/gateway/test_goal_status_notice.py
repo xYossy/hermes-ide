@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from unittest.mock import patch
 
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent, MessageType
@@ -60,7 +61,8 @@ async def test_goal_status_notice_defers_until_post_delivery_callback():
         user_id="user-1",
     )
 
-    await runner._defer_goal_status_notice_after_delivery(source, "✓ Goal achieved: done")
+    with patch("gateway.goal_bar.goal_bubble_message_id", return_value="bubble-1"):
+        await runner._defer_goal_status_notice_after_delivery(source, "✓ Goal achieved: done")
 
     assert adapter.calls == []
     assert len(adapter.callbacks) == 1

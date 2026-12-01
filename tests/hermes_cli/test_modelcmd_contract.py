@@ -14,7 +14,8 @@ import pytest
 
 from hermes_cli.model_switch import MODEL_SWITCH_ERROR_TEXT, parse_model_switch_args
 from hermes_cli.modelcmd import (
-    CLI_CONFIRM_LABELS, build_picker_rows, render_confirmation, render_model_listing)
+    CLI_CONFIRM_LABELS, build_picker_rows, entries_from_catalog, normalize_sort_mode, render_confirmation,
+    render_model_listing, sort_model_entries)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CASES = _REPO_ROOT / "internal" / "modelcmd" / "testdata" / "cases.json"
@@ -23,7 +24,7 @@ _GO_DIR = _REPO_ROOT / "internal" / "modelcmd"
 
 def _load_table():
     doc = json.loads(_CASES.read_text())
-    for section in ("parse", "listing", "picker"):
+    for section in ("parse", "listing", "picker", "confirmation", "sort", "catalog"):
         assert doc.get(section), f"shared modelcmd table missing {section}"
     return doc
 
@@ -67,6 +68,23 @@ def test_picker_twin_matches_shared_table(case):
     assert got == case["want"]
 
 
+@pytest.mark.parametrize("case", _load_table()["sort"], ids=lambda c: c["name"])
+def test_sort_twin_matches_shared_table(case):
+    got = sort_model_entries(case["entries"], case["mode"], case.get("current", ""))
+    assert got == case["want"]
+
+
+@pytest.mark.parametrize("case", _load_table()["catalog"], ids=lambda c: c["name"])
+def test_catalog_twin_matches_shared_table(case):
+    payload = case["payload"]
+    if isinstance(payload, str):
+        raw_payload = payload
+    else:
+        raw_payload = __import__("json").dumps(payload)
+    got = entries_from_catalog(raw_payload)
+    assert got == case["want"]
+
+
 def _go_answers(request: dict) -> str:
     proc = subprocess.run(
         ["go", "run", "./cmd/modelcmd"],
@@ -96,6 +114,17 @@ def test_twin_matches_running_go_core():
             case["providers"], current_provider=case["current_provider"],
             max_providers=case["max_providers"], max_models=case["max_models"])
         assert got == want, f"picker {case['name']}: go={got!r} python={want!r}"
+    for case in table["sort"]:
+        got = json.loads(_go_answers({"op": "sort", "mode": case["mode"], "current": case.get("current", ""), "entries": case["entries"]}))
+        want = sort_model_entries(case["entries"], case["mode"], case.get("current", ""))
+        assert got == want, f"sort {case['name']}: go={got!r} python={want!r}"
+    for case in table["catalog"]:
+        payload = case["payload"]
+        if not isinstance(payload, str):
+            payload = json.dumps(payload)
+        got = json.loads(_go_answers({"op": "catalog", "payload": payload}))
+        want = entries_from_catalog(payload)
+        assert got == want, f"catalog {case['name']}: go={got!r} python={want!r}"
     for case in table["confirmation"]:
         got = _go_answers({"op": "confirmation", **case["record"]})
         assert got.rstrip("\n") == render_confirmation(case["record"]), f"confirmation {case['name']}"

@@ -8461,6 +8461,11 @@ class GatewayTurnMixin:
                 from hermes_cli.progress_bridge import unregister_progress_queue
                 unregister_progress_queue(queue=progress_queue, session_key=session_key,
                                           session_id=session_id)
+                try:
+                    from hermes_cli.progress_bridge import unregister_bubble
+                    unregister_bubble(session_key=session_key, session_id=session_id)
+                except Exception:
+                    pass
             if stage_task:
                 stage_task.cancel()
             if log_task:

@@ -150,6 +150,14 @@ gateway-owned control socket (#92091); scans are the fallback layer for old/cras
 matchers; parser-derived flag sets; never blanket-exclude gateway ancestors, #87594): root
 `AGENTS.md`.
 
+## Provider model metadata (price + context in the picker)
+
+Three sources, in precedence order: models.dev registry, then provider /models pricing, then unknown. Unknown price sorts last and must never look free (price -1, not 0). Live-first providers (opencode-go, opencode-zen) must not be overridden by models.dev, because models.dev lists models the relay refuses.
+
+Adding a provider that serves pricing in its listing needs no code: give it a base_url and key in config.yaml and the generic fetcher in models_pricing.py picks it up. Adding one that does not needs a models.dev mapping or a dedicated fetcher in models_pricing.py plus a prewarm-safe cache.
+
+Code lives in internal/modelcmd/catalog.go (canonical) and hermes_cli/modelcmd.py (twin, entries_from_catalog), hermes_cli/model_sort.py (data layer), hermes_cli/models_pricing.py (I/O). The picker reads cached_only, so cold endpoints cannot block the render path. Prewarm refreshes caches in a daemon thread. A stale models.dev cache is invisible to the user only if no prewarm ran.
+
 ## Profiles (multi-instance)
 
 `_apply_profile_override()` in `hermes_cli/main.py` sets `HERMES_HOME` before any module import for

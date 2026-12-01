@@ -1296,6 +1296,17 @@ class TurnRunner(_TurnRunnerCore):
                 if _is_agent_status_queue_marker(raw):
                     await claude_delivery.deliver_viewer_marker(raw)
                     continue
+                if isinstance(raw, tuple) and len(raw) >= 2 and raw[0] == "__footer__":
+                    # A footer-only tick must never create a message. With an
+                    # existing bubble it edits that bubble; otherwise it is a
+                    # silent no-op and the footer rides along with the next row.
+                    st.footer_text = str(raw[1] or "")
+                    if st.progress_msg_id is not None and st.can_edit:
+                        await self._edit_progress_message(
+                            st, st.progress_msg_id, self._progress_text(st, st.progress_lines)
+                        )
+                    dirty = False
+                    continue
                 msg = self._progress_absorb(st, raw)
                 dirty = True
                 # Accumulate: fold every row already queued into this box before
@@ -1307,6 +1318,13 @@ class TurnRunner(_TurnRunnerCore):
                             nxt = ctx.progress_queue.get_nowait()
                         except queue.Empty:
                             break
+                        if isinstance(nxt, tuple) and len(nxt) >= 2 and nxt[0] == "__footer__":
+                            st.footer_text = str(nxt[1] or "")
+                            if st.progress_msg_id is not None and st.can_edit:
+                                await self._edit_progress_message(
+                                    st, st.progress_msg_id, self._progress_text(st, st.progress_lines)
+                                )
+                            continue
                         if (
                             self._is_reset_marker(nxt)
                             or self._is_hold_marker(nxt)
@@ -2303,6 +2321,12 @@ class TurnRunner(_TurnRunnerCore):
             with suppress(Exception):
                 from tools.clarify_gateway import clear_session
                 clear_session(session_key)
+            try:
+                from hermes_cli.progress_bridge import unregister_bubble
+                unregister_bubble(session_key=self._ctx.session_key,
+                                  session_id=self._ctx.session_id)
+            except Exception:
+                pass
             reset_current_session_key(token)
 
     def _finish_stream_consumer(self, result, agent_history, stream_consumer):

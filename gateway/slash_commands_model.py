@@ -19,6 +19,13 @@ from gateway.platforms.event import MessageEvent
 
 logger = logging.getLogger("gateway.run")  # log-record parity with gateway/run.py
 
+# Discord renders up to 75 model options across 3 selects and sorts them before
+# trimming, so this cap only bounds the payload sent to the picker. A small cap
+# would hide the cheapest models from a "price, cheapest first" sort on large
+# catalogs (nous has 412+), which is why it is generous rather than the 50 used
+# for the text listing.
+_MODEL_PICKER_ROW_BUDGET = 600
+
 
 @dataclasses.dataclass
 class _ModelSwitchContext:
@@ -277,9 +284,16 @@ class GatewayModelCommandsMixin:
         except Exception:
             providers = []
         providers = build_picker_rows(
-            providers, current_provider=listing_kwargs.get("current_provider", ""))
+            providers, current_provider=listing_kwargs.get("current_provider", ""),
+            max_models=_MODEL_PICKER_ROW_BUDGET)
         if not providers:
             return False
+        try:
+            from hermes_cli.model_switch_providers import prewarm_picker_pricing_async
+
+            prewarm_picker_pricing_async([p.get("slug") for p in providers if p.get("slug")])
+        except Exception:
+            pass
         result = await adapter.send_model_picker(
             chat_id=source.chat_id, providers=providers,
             current_model=listing_kwargs["current_model"],

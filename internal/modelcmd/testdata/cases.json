@@ -1,655 +1,1190 @@
 {
- "parse": [
-  {
-   "raw": "sonnet",
-   "want": {
-    "raw": "sonnet",
-    "target": "sonnet",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "sonnet --provider litellm",
-   "want": {
-    "raw": "sonnet --provider litellm",
-    "target": "sonnet",
-    "explicit_provider": "litellm",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "x --global",
-   "want": {
-    "raw": "x --global",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": true,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "global",
-    "errors": []
-   }
-  },
-  {
-   "raw": "x --session",
-   "want": {
-    "raw": "x --session",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": true,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "session",
-    "errors": []
-   }
-  },
-  {
-   "raw": "x --once",
-   "want": {
-    "raw": "x --once",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": true,
-    "force_refresh": false,
-    "scope": "once",
-    "errors": []
-   }
-  },
-  {
-   "raw": "x --once --global",
-   "want": {
-    "raw": "x --once --global",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": true,
-    "is_session": false,
-    "is_once": true,
-    "force_refresh": false,
-    "scope": "once",
-    "errors": [
-     {
-      "code": "once_with_global",
-      "message": "/model --once cannot be combined with --global"
-     }
-    ]
-   }
-  },
-  {
-   "raw": "--once",
-   "want": {
-    "raw": "--once",
-    "target": "",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": true,
-    "force_refresh": false,
-    "scope": "once",
-    "errors": [
-     {
-      "code": "once_requires_target",
-      "message": "/model --once requires a model or provider."
-     }
-    ]
-   }
-  },
-  {
-   "raw": "x --reasoning bogus",
-   "want": {
-    "raw": "x --reasoning bogus",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "bogus",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": [
-     {
-      "code": "bad_reasoning",
-      "message": "/model --reasoning takes none, minimal, low, medium, high, xhigh, max or ultra."
-     }
-    ]
-   }
-  },
-  {
-   "raw": "x --reasoning HIGH",
-   "want": {
-    "raw": "x --reasoning HIGH",
-    "target": "x",
-    "explicit_provider": "",
-    "reasoning_effort": "HIGH",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "x \u2014provider litellm",
-   "want": {
-    "raw": "x \u2014provider litellm",
-    "target": "x",
-    "explicit_provider": "litellm",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "model\u2011x --provider",
-   "want": {
-    "raw": "model\u2011x --provider",
-    "target": "model\u2011x --provider",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "y --refresh",
-   "want": {
-    "raw": "y --refresh",
-    "target": "y",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": true,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "gpt 5.1  preview",
-   "want": {
-    "raw": "gpt 5.1  preview",
-    "target": "gpt 5.1 preview",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "z --provider --global",
-   "want": {
-    "raw": "z --provider --global",
-    "target": "z",
-    "explicit_provider": "--global",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  },
-  {
-   "raw": "",
-   "want": {
-    "raw": "",
-    "target": "",
-    "explicit_provider": "",
-    "reasoning_effort": "",
-    "is_global": false,
-    "is_session": false,
-    "is_once": false,
-    "force_refresh": false,
-    "scope": "default",
-    "errors": []
-   }
-  }
- ],
- "listing": [
-  {
-   "name": "basic",
-   "record": {
-    "current_model": "hermes-4",
-    "current_provider_label": "LiteLLM",
-    "labels": {
-     "current_label": "Current: `{model}` on {provider}",
-     "current_tag": " (current)",
-     "more_models_suffix": " (+{count} more)",
-     "usage_switch_model": "`/model <name>` \u2014 switch model",
-     "usage_switch_provider": "`/model <name> --provider <slug>` \u2014 switch provider",
-     "usage_persist": "`/model <name> --global` \u2014 persist"
+  "parse": [
+    {
+      "raw": "sonnet",
+      "want": {
+        "raw": "sonnet",
+        "target": "sonnet",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
     },
-    "providers": [
-     {
-      "name": "LiteLLM",
-      "slug": "litellm",
-      "is_current": true,
-      "models": [
-       "hermes-4",
-       "hermes-4-mini"
+    {
+      "raw": "sonnet --provider litellm",
+      "want": {
+        "raw": "sonnet --provider litellm",
+        "target": "sonnet",
+        "explicit_provider": "litellm",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "x --global",
+      "want": {
+        "raw": "x --global",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": true,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "global",
+        "errors": []
+      }
+    },
+    {
+      "raw": "x --session",
+      "want": {
+        "raw": "x --session",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": true,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "session",
+        "errors": []
+      }
+    },
+    {
+      "raw": "x --once",
+      "want": {
+        "raw": "x --once",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": true,
+        "force_refresh": false,
+        "scope": "once",
+        "errors": []
+      }
+    },
+    {
+      "raw": "x --once --global",
+      "want": {
+        "raw": "x --once --global",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": true,
+        "is_session": false,
+        "is_once": true,
+        "force_refresh": false,
+        "scope": "once",
+        "errors": [
+          {
+            "code": "once_with_global",
+            "message": "/model --once cannot be combined with --global"
+          }
+        ]
+      }
+    },
+    {
+      "raw": "--once",
+      "want": {
+        "raw": "--once",
+        "target": "",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": true,
+        "force_refresh": false,
+        "scope": "once",
+        "errors": [
+          {
+            "code": "once_requires_target",
+            "message": "/model --once requires a model or provider."
+          }
+        ]
+      }
+    },
+    {
+      "raw": "x --reasoning bogus",
+      "want": {
+        "raw": "x --reasoning bogus",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "bogus",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": [
+          {
+            "code": "bad_reasoning",
+            "message": "/model --reasoning takes none, minimal, low, medium, high, xhigh, max or ultra."
+          }
+        ]
+      }
+    },
+    {
+      "raw": "x --reasoning HIGH",
+      "want": {
+        "raw": "x --reasoning HIGH",
+        "target": "x",
+        "explicit_provider": "",
+        "reasoning_effort": "HIGH",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "x \u2014provider litellm",
+      "want": {
+        "raw": "x \u2014provider litellm",
+        "target": "x",
+        "explicit_provider": "litellm",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "model\u2011x --provider",
+      "want": {
+        "raw": "model\u2011x --provider",
+        "target": "model\u2011x --provider",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "y --refresh",
+      "want": {
+        "raw": "y --refresh",
+        "target": "y",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": true,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "gpt 5.1  preview",
+      "want": {
+        "raw": "gpt 5.1  preview",
+        "target": "gpt 5.1 preview",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "z --provider --global",
+      "want": {
+        "raw": "z --provider --global",
+        "target": "z",
+        "explicit_provider": "--global",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    },
+    {
+      "raw": "",
+      "want": {
+        "raw": "",
+        "target": "",
+        "explicit_provider": "",
+        "reasoning_effort": "",
+        "is_global": false,
+        "is_session": false,
+        "is_once": false,
+        "force_refresh": false,
+        "scope": "default",
+        "errors": []
+      }
+    }
+  ],
+  "listing": [
+    {
+      "name": "basic",
+      "record": {
+        "current_model": "hermes-4",
+        "current_provider_label": "LiteLLM",
+        "labels": {
+          "current_label": "Current: `{model}` on {provider}",
+          "current_tag": " (current)",
+          "more_models_suffix": " (+{count} more)",
+          "usage_switch_model": "`/model <name>` \u2014 switch model",
+          "usage_switch_provider": "`/model <name> --provider <slug>` \u2014 switch provider",
+          "usage_persist": "`/model <name> --global` \u2014 persist"
+        },
+        "providers": [
+          {
+            "name": "LiteLLM",
+            "slug": "litellm",
+            "is_current": true,
+            "models": [
+              "hermes-4",
+              "hermes-4-mini"
+            ],
+            "total_models": 2,
+            "api_url": ""
+          },
+          {
+            "name": "Anthropic",
+            "slug": "anthropic",
+            "is_current": false,
+            "models": [
+              "claude-opus-4",
+              "claude-sonnet-4"
+            ],
+            "total_models": 9,
+            "api_url": ""
+          },
+          {
+            "name": "Custom OpenAI",
+            "slug": "custom",
+            "is_current": false,
+            "models": [],
+            "total_models": 0,
+            "api_url": "https://api.example.com/v1"
+          }
+        ]
+      },
+      "want": "Current: `hermes-4` on LiteLLM\n\n**LiteLLM** `--provider litellm` (current):\n  `hermes-4`, `hermes-4-mini`\n\n**Anthropic** `--provider anthropic`:\n  `claude-opus-4`, `claude-sonnet-4` (+7 more)\n\n**Custom OpenAI** `--provider custom`:\n  `https://api.example.com/v1`\n\n`/model <name>` \u2014 switch model\n`/model <name> --provider <slug>` \u2014 switch provider\n`/model <name> --global` \u2014 persist"
+    },
+    {
+      "name": "localized_labels",
+      "record": {
+        "current_model": "hermes-4",
+        "current_provider_label": "LiteLLM",
+        "labels": {
+          "current_label": "Actuel : `{model}` sur {provider}",
+          "current_tag": " (actuel)",
+          "more_models_suffix": " (+{count} autres)",
+          "usage_switch_model": "`/model <nom>` \u2014 changer de mod\u00e8le",
+          "usage_switch_provider": "`/model <nom> --provider <slug>` \u2014 changer de fournisseur",
+          "usage_persist": "`/model <nom> --global` \u2014 persister"
+        },
+        "providers": [
+          {
+            "name": "LiteLLM",
+            "slug": "litellm",
+            "is_current": true,
+            "models": [
+              "hermes-4",
+              "hermes-4-mini"
+            ],
+            "total_models": 2,
+            "api_url": ""
+          }
+        ]
+      },
+      "want": "Actuel : `hermes-4` sur LiteLLM\n\n**LiteLLM** `--provider litellm` (actuel):\n  `hermes-4`, `hermes-4-mini`\n\n`/model <nom>` \u2014 changer de mod\u00e8le\n`/model <nom> --provider <slug>` \u2014 changer de fournisseur\n`/model <nom> --global` \u2014 persister"
+    }
+  ],
+  "picker": [
+    {
+      "name": "drops_unreachable_and_marks_current",
+      "providers": [
+        {
+          "name": "LiteLLM",
+          "slug": "litellm",
+          "is_current": false,
+          "models": [
+            "a",
+            "b"
+          ],
+          "total_models": 2
+        },
+        {
+          "name": "Empty",
+          "slug": "empty",
+          "is_current": false,
+          "models": [],
+          "total_models": 0
+        },
+        {
+          "name": "EndpointOnly",
+          "slug": "endpoint",
+          "is_current": true,
+          "models": [],
+          "total_models": 0,
+          "api_url": "https://x/v1"
+        }
       ],
-      "total_models": 2,
-      "api_url": ""
-     },
-     {
-      "name": "Anthropic",
-      "slug": "anthropic",
-      "is_current": false,
-      "models": [
-       "claude-opus-4",
-       "claude-sonnet-4"
+      "current_provider": "litellm",
+      "max_providers": 0,
+      "max_models": 0,
+      "want": [
+        {
+          "name": "LiteLLM",
+          "slug": "litellm",
+          "is_current": true,
+          "models": [
+            "a",
+            "b"
+          ],
+          "total_models": 2
+        },
+        {
+          "name": "EndpointOnly",
+          "slug": "endpoint",
+          "is_current": false,
+          "models": [],
+          "total_models": 0,
+          "api_url": "https://x/v1"
+        }
+      ]
+    },
+    {
+      "name": "caps_models_keeps_total",
+      "providers": [
+        {
+          "name": "Big",
+          "slug": "big",
+          "is_current": true,
+          "models": [
+            "m0",
+            "m1",
+            "m2",
+            "m3",
+            "m4",
+            "m5"
+          ],
+          "total_models": 12,
+          "extra": "kept"
+        }
       ],
-      "total_models": 9,
-      "api_url": ""
-     },
-     {
-      "name": "Custom OpenAI",
-      "slug": "custom",
-      "is_current": false,
-      "models": [],
-      "total_models": 0,
-      "api_url": "https://api.example.com/v1"
-     }
-    ]
-   },
-   "want": "Current: `hermes-4` on LiteLLM\n\n**LiteLLM** `--provider litellm` (current):\n  `hermes-4`, `hermes-4-mini`\n\n**Anthropic** `--provider anthropic`:\n  `claude-opus-4`, `claude-sonnet-4` (+7 more)\n\n**Custom OpenAI** `--provider custom`:\n  `https://api.example.com/v1`\n\n`/model <name>` \u2014 switch model\n`/model <name> --provider <slug>` \u2014 switch provider\n`/model <name> --global` \u2014 persist"
-  },
-  {
-   "name": "localized_labels",
-   "record": {
-    "current_model": "hermes-4",
-    "current_provider_label": "LiteLLM",
-    "labels": {
-     "current_label": "Actuel : `{model}` sur {provider}",
-     "current_tag": " (actuel)",
-     "more_models_suffix": " (+{count} autres)",
-     "usage_switch_model": "`/model <nom>` \u2014 changer de mod\u00e8le",
-     "usage_switch_provider": "`/model <nom> --provider <slug>` \u2014 changer de fournisseur",
-     "usage_persist": "`/model <nom> --global` \u2014 persister"
+      "current_provider": "big",
+      "max_providers": 0,
+      "max_models": 3,
+      "want": [
+        {
+          "name": "Big",
+          "slug": "big",
+          "is_current": true,
+          "models": [
+            "m0",
+            "m1",
+            "m2"
+          ],
+          "total_models": 12,
+          "extra": "kept"
+        }
+      ]
     },
-    "providers": [
-     {
-      "name": "LiteLLM",
-      "slug": "litellm",
-      "is_current": true,
-      "models": [
-       "hermes-4",
-       "hermes-4-mini"
+    {
+      "name": "provider_cap_keeps_current",
+      "providers": [
+        {
+          "name": "p0",
+          "slug": "p0",
+          "is_current": false,
+          "models": [
+            "m0"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p1",
+          "slug": "p1",
+          "is_current": false,
+          "models": [
+            "m1"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p2",
+          "slug": "p2",
+          "is_current": false,
+          "models": [
+            "m2"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p3",
+          "slug": "p3",
+          "is_current": false,
+          "models": [
+            "m3"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p4",
+          "slug": "p4",
+          "is_current": false,
+          "models": [
+            "m4"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p5",
+          "slug": "p5",
+          "is_current": false,
+          "models": [
+            "m5"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p6",
+          "slug": "p6",
+          "is_current": false,
+          "models": [
+            "m6"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p7",
+          "slug": "p7",
+          "is_current": false,
+          "models": [
+            "m7"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p8",
+          "slug": "p8",
+          "is_current": true,
+          "models": [
+            "m8"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p9",
+          "slug": "p9",
+          "is_current": false,
+          "models": [
+            "m9"
+          ],
+          "total_models": 1
+        }
       ],
-      "total_models": 2,
-      "api_url": ""
-     }
-    ]
-   },
-   "want": "Actuel : `hermes-4` sur LiteLLM\n\n**LiteLLM** `--provider litellm` (actuel):\n  `hermes-4`, `hermes-4-mini`\n\n`/model <nom>` \u2014 changer de mod\u00e8le\n`/model <nom> --provider <slug>` \u2014 changer de fournisseur\n`/model <nom> --global` \u2014 persister"
-  }
- ],
- "picker": [
-  {
-   "name": "drops_unreachable_and_marks_current",
-   "providers": [
-    {
-     "name": "LiteLLM",
-     "slug": "litellm",
-     "is_current": false,
-     "models": [
-      "a",
-      "b"
-     ],
-     "total_models": 2
-    },
-    {
-     "name": "Empty",
-     "slug": "empty",
-     "is_current": false,
-     "models": [],
-     "total_models": 0
-    },
-    {
-     "name": "EndpointOnly",
-     "slug": "endpoint",
-     "is_current": true,
-     "models": [],
-     "total_models": 0,
-     "api_url": "https://x/v1"
+      "current_provider": "p8",
+      "max_providers": 5,
+      "max_models": 0,
+      "want": [
+        {
+          "name": "p0",
+          "slug": "p0",
+          "is_current": false,
+          "models": [
+            "m0"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p1",
+          "slug": "p1",
+          "is_current": false,
+          "models": [
+            "m1"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p2",
+          "slug": "p2",
+          "is_current": false,
+          "models": [
+            "m2"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p3",
+          "slug": "p3",
+          "is_current": false,
+          "models": [
+            "m3"
+          ],
+          "total_models": 1
+        },
+        {
+          "name": "p8",
+          "slug": "p8",
+          "is_current": true,
+          "models": [
+            "m8"
+          ],
+          "total_models": 1
+        }
+      ]
     }
-   ],
-   "current_provider": "litellm",
-   "max_providers": 0,
-   "max_models": 0,
-   "want": [
+  ],
+  "confirmation": [
     {
-     "name": "LiteLLM",
-     "slug": "litellm",
-     "is_current": true,
-     "models": [
-      "a",
-      "b"
-     ],
-     "total_models": 2
+      "name": "session_default_labels",
+      "record": {
+        "model": "hermes-4",
+        "provider": "LiteLLM"
+      },
+      "want": "Model switched to `hermes-4`\nProvider: LiteLLM\n_(session only \u2014 add `--global` to persist)_"
     },
     {
-     "name": "EndpointOnly",
-     "slug": "endpoint",
-     "is_current": false,
-     "models": [],
-     "total_models": 0,
-     "api_url": "https://x/v1"
+      "name": "global_clean_with_tokens_and_warning",
+      "record": {
+        "model": "sonnet-4.5",
+        "provider": "Anthropic",
+        "tokens": 272000,
+        "warning": "fallback model applied",
+        "scope": "global",
+        "labels": {
+          "switched": "Model switched to `{model}`",
+          "provider": "Provider: {provider}",
+          "context": "Context: {tokens} tokens",
+          "warning": "Warning: {warning}",
+          "saved_global": "Saved to config.yaml (`--global`)",
+          "session_only": "_(session only \u2014 add `--global` to persist)_",
+          "once": "(next turn only \u2014 restores after one response)"
+        }
+      },
+      "want": "Model switched to `sonnet-4.5`\nProvider: Anthropic\nContext: 272,000 tokens\nWarning: fallback model applied\nSaved to config.yaml (`--global`)"
+    },
+    {
+      "name": "global_write_failed_never_claims_clean_global",
+      "record": {
+        "model": "gpt-5.2",
+        "provider": "OpenAI",
+        "scope": "global",
+        "global_error": "config.yaml not updated (disk full)",
+        "labels": {
+          "switched": "Model switched to `{model}`",
+          "provider": "Provider: {provider}",
+          "context": "Context: {tokens} tokens",
+          "warning": "Warning: {warning}",
+          "saved_global": "Saved to config.yaml (`--global`)",
+          "session_only": "_(session only \u2014 add `--global` to persist)_",
+          "once": "(next turn only \u2014 restores after one response)"
+        }
+      },
+      "want": "Model switched to `gpt-5.2`\nProvider: OpenAI\nWarning: config.yaml not updated (disk full)\n_(session only \u2014 add `--global` to persist)_"
+    },
+    {
+      "name": "once_scope_restores_after_one_response",
+      "record": {
+        "model": "grok-4",
+        "provider": "xAI",
+        "tokens": 1000,
+        "scope": "once",
+        "labels": {
+          "switched": "Model switched to `{model}`",
+          "provider": "Provider: {provider}",
+          "context": "Context: {tokens} tokens",
+          "warning": "Warning: {warning}",
+          "saved_global": "Saved to config.yaml (`--global`)",
+          "session_only": "_(session only \u2014 add `--global` to persist)_",
+          "once": "(next turn only \u2014 restores after one response)"
+        }
+      },
+      "want": "Model switched to `grok-4`\nProvider: xAI\nContext: 1,000 tokens\n(next turn only \u2014 restores after one response)"
+    },
+    {
+      "name": "cli_flavor_labels",
+      "record": {
+        "model": "kimi-k2",
+        "provider": "Moonshot",
+        "scope": "global",
+        "labels": {
+          "switched": "  \u2713 Model switched: {model}",
+          "provider": "    Provider: {provider}",
+          "context": "    Context: {tokens} tokens",
+          "warning": "    \u26a0 {warning}",
+          "saved_global": "    Saved to config.yaml (--global)",
+          "session_only": "    (session only \u2014 add --global to persist)",
+          "once": "    (next turn only \u2014 restores after one response)"
+        }
+      },
+      "want": "  \u2713 Model switched: kimi-k2\n    Provider: Moonshot\n    Saved to config.yaml (--global)"
+    },
+    {
+      "name": "unknown_scope_falls_back_to_session",
+      "record": {
+        "model": "m",
+        "provider": "p",
+        "scope": "bogus"
+      },
+      "want": "Model switched to `m`\nProvider: p\n_(session only \u2014 add `--global` to persist)_"
     }
-   ]
-  },
-  {
-   "name": "caps_models_keeps_total",
-   "providers": [
+  ],
+  "sort": [
     {
-     "name": "Big",
-     "slug": "big",
-     "is_current": true,
-     "models": [
-      "m0",
-      "m1",
-      "m2",
-      "m3",
-      "m4",
-      "m5"
-     ],
-     "total_models": 12,
-     "extra": "kept"
+      "name": "catalog keeps incoming order",
+      "mode": "catalog",
+      "entries": [
+        {
+          "id": "b",
+          "price": 2,
+          "context": 100
+        },
+        {
+          "id": "a",
+          "price": 1,
+          "context": 200
+        }
+      ],
+      "want": [
+        "b",
+        "a"
+      ]
+    },
+    {
+      "name": "price free first then ascending unknown last",
+      "mode": "price",
+      "current": "paid",
+      "entries": [
+        {
+          "id": "paid",
+          "price": 5,
+          "context": 1
+        },
+        {
+          "id": "free",
+          "price": 0,
+          "context": 2
+        },
+        {
+          "id": "unknown",
+          "price": -1,
+          "context": 3
+        }
+      ],
+      "want": [
+        "paid",
+        "free",
+        "unknown"
+      ]
+    },
+    {
+      "name": "price ties by name",
+      "mode": "price",
+      "entries": [
+        {
+          "id": "beta",
+          "price": 1,
+          "context": 1
+        },
+        {
+          "id": "alpha",
+          "price": 1,
+          "context": 2
+        }
+      ],
+      "want": [
+        "alpha",
+        "beta"
+      ]
+    },
+    {
+      "name": "name case-insensitive A-Z",
+      "mode": "name",
+      "current": "zzz-not-present",
+      "entries": [
+        {
+          "id": "beta",
+          "price": 1,
+          "context": 1
+        },
+        {
+          "id": "Alpha",
+          "price": 2,
+          "context": 2
+        },
+        {
+          "id": "alpha",
+          "price": 3,
+          "context": 3
+        }
+      ],
+      "want": [
+        "Alpha",
+        "alpha",
+        "beta"
+      ]
+    },
+    {
+      "name": "context widest first unknown last",
+      "mode": "context",
+      "entries": [
+        {
+          "id": "small",
+          "price": 1,
+          "context": 1000
+        },
+        {
+          "id": "unknown",
+          "price": 2,
+          "context": 0
+        },
+        {
+          "id": "big",
+          "price": 3,
+          "context": 200000
+        }
+      ],
+      "want": [
+        "big",
+        "small",
+        "unknown"
+      ]
+    },
+    {
+      "name": "unrecognized mode behaves as catalog",
+      "mode": "bogus",
+      "entries": [
+        {
+          "id": "x",
+          "price": 1,
+          "context": 1
+        },
+        {
+          "id": "y",
+          "price": 2,
+          "context": 2
+        }
+      ],
+      "want": [
+        "x",
+        "y"
+      ]
     }
-   ],
-   "current_provider": "big",
-   "max_providers": 0,
-   "max_models": 3,
-   "want": [
+  ],
+  "catalog": [
     {
-     "name": "Big",
-     "slug": "big",
-     "is_current": true,
-     "models": [
-      "m0",
-      "m1",
-      "m2"
-     ],
-     "total_models": 12,
-     "extra": "kept"
+      "name": "nous strings",
+      "payload": {
+        "data": [
+          {
+            "id": "hermes-3",
+            "pricing": {
+              "prompt": "0.0000005",
+              "completion": "0.000002"
+            },
+            "context_length": 131072
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "hermes-3",
+          "in": 0.5,
+          "out": 2.0,
+          "context": 131072,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "numeric prices",
+      "payload": {
+        "data": [
+          {
+            "id": "m",
+            "pricing": {
+              "prompt": 1e-06,
+              "completion": 2e-06
+            },
+            "context_length": 1000
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "m",
+          "in": 1.0,
+          "out": 2.0,
+          "context": 1000,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "free model",
+      "payload": {
+        "data": [
+          {
+            "id": "free",
+            "pricing": {
+              "prompt": "0",
+              "completion": "0"
+            },
+            "context_length": 8192
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "free",
+          "in": 0.0,
+          "out": 0.0,
+          "context": 8192,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "missing pricing",
+      "payload": {
+        "data": [
+          {
+            "id": "x",
+            "context_length": 4096
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "x",
+          "in": 0.0,
+          "out": 0.0,
+          "context": 4096,
+          "priced": false
+        }
+      ]
+    },
+    {
+      "name": "missing context",
+      "payload": {
+        "data": [
+          {
+            "id": "y",
+            "pricing": {
+              "prompt": "0.000001",
+              "completion": "0.000001"
+            }
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "y",
+          "in": 1.0,
+          "out": 1.0,
+          "context": 0,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "context float",
+      "payload": {
+        "data": [
+          {
+            "id": "z",
+            "pricing": {
+              "prompt": "0",
+              "completion": "0"
+            },
+            "context_length": 1000.0
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "z",
+          "in": 0.0,
+          "out": 0.0,
+          "context": 1000,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "non-json",
+      "payload": "{not json",
+      "want": null
+    },
+    {
+      "name": "empty data",
+      "payload": {
+        "data": []
+      },
+      "want": []
+    },
+    {
+      "name": "entry without id",
+      "payload": {
+        "data": [
+          {
+            "pricing": {
+              "prompt": "0",
+              "completion": "0"
+            }
+          }
+        ]
+      },
+      "want": []
+    },
+    {
+      "name": "bare array",
+      "payload": [
+        {
+          "id": "a",
+          "pricing": {
+            "prompt": "0.0000005",
+            "completion": "0.000002"
+          },
+          "context_length": 200000
+        }
+      ],
+      "want": [
+        {
+          "id": "a",
+          "in": 0.5,
+          "out": 2.0,
+          "context": 200000,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "nous live shape",
+      "payload": {
+        "data": [
+          {
+            "id": "upstage/solar-mini-4-5",
+            "pricing": {
+              "prompt": "0.00000001",
+              "completion": "0.00000004"
+            },
+            "context_length": 524288
+          },
+          {
+            "id": "~google/gemini-neon-latest",
+            "pricing": {
+              "prompt": "0.000003",
+              "completion": "0.000015"
+            },
+            "context_length": 1000000
+          },
+          {
+            "id": "stepfun/step-3.7-flash:free",
+            "pricing": {
+              "prompt": "0",
+              "completion": "0"
+            },
+            "context_length": 256000
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "upstage/solar-mini-4-5",
+          "in": 0.01,
+          "out": 0.04,
+          "context": 524288,
+          "priced": true
+        },
+        {
+          "id": "~google/gemini-neon-latest",
+          "in": 3.0,
+          "out": 15.0,
+          "context": 1000000,
+          "priced": true
+        },
+        {
+          "id": "stepfun/step-3.7-flash:free",
+          "in": 0.0,
+          "out": 0.0,
+          "context": 256000,
+          "priced": true
+        }
+      ]
+    },
+    {
+      "name": "opencode-go models.dev shape",
+      "payload": {
+        "data": [
+          {
+            "id": "glm-5.3",
+            "cost": {
+              "text": {
+                "input": {
+                  "price": 1.4,
+                  "cache": {
+                    "read": 0.26
+                  }
+                },
+                "output": {
+                  "price": 4.4
+                }
+              }
+            },
+            "limit": {
+              "context": 1000000,
+              "output": 131072
+            },
+            "multipliers": [
+              {
+                "input": 2.0
+              }
+            ]
+          },
+          {
+            "id": "beam-free",
+            "cost": {
+              "text": {
+                "input": {
+                  "price": 0
+                },
+                "output": {
+                  "price": 0
+                }
+              }
+            },
+            "limit": {
+              "context": 1000000
+            }
+          }
+        ]
+      },
+      "want": [
+        {
+          "id": "glm-5.3",
+          "in": 1.4,
+          "out": 4.4,
+          "context": 1000000,
+          "priced": true
+        },
+        {
+          "id": "beam-free",
+          "in": 0.0,
+          "out": 0.0,
+          "context": 1000000,
+          "priced": true
+        }
+      ]
     }
-   ]
-  },
-  {
-   "name": "provider_cap_keeps_current",
-   "providers": [
+  ],
+  "note": [
     {
-     "name": "p0",
-     "slug": "p0",
-     "is_current": false,
-     "models": [
-      "m0"
-     ],
-     "total_models": 1
+      "name": "free model",
+      "entry": {
+        "id": "free",
+        "price": 0,
+        "in": 0,
+        "out": 0,
+        "context": 0
+      },
+      "current": false,
+      "want": "free"
     },
     {
-     "name": "p1",
-     "slug": "p1",
-     "is_current": false,
-     "models": [
-      "m1"
-     ],
-     "total_models": 1
+      "name": "priced model with context",
+      "entry": {
+        "id": "paid",
+        "price": 5,
+        "in": 1,
+        "out": 4,
+        "context": 200000
+      },
+      "current": false,
+      "want": "in $1.00 \u00b7 out $4.00 \u00b7 200k ctx"
     },
     {
-     "name": "p2",
-     "slug": "p2",
-     "is_current": false,
-     "models": [
-      "m2"
-     ],
-     "total_models": 1
+      "name": "priced model without context",
+      "entry": {
+        "id": "paid2",
+        "price": 3,
+        "in": 1,
+        "out": 2,
+        "context": 0
+      },
+      "current": false,
+      "want": "in $1.00 \u00b7 out $2.00"
     },
     {
-     "name": "p3",
-     "slug": "p3",
-     "is_current": false,
-     "models": [
-      "m3"
-     ],
-     "total_models": 1
+      "name": "unknown price",
+      "entry": {
+        "id": "unk",
+        "price": -1,
+        "in": 0,
+        "out": 0,
+        "context": 0
+      },
+      "current": false,
+      "want": "price unknown"
     },
     {
-     "name": "p4",
-     "slug": "p4",
-     "is_current": false,
-     "models": [
-      "m4"
-     ],
-     "total_models": 1
+      "name": "free with current flag",
+      "entry": {
+        "id": "free2",
+        "price": 0,
+        "in": 0,
+        "out": 0,
+        "context": 1000
+      },
+      "current": true,
+      "want": "free \u00b7 1k ctx \u00b7 current"
     },
     {
-     "name": "p5",
-     "slug": "p5",
-     "is_current": false,
-     "models": [
-      "m5"
-     ],
-     "total_models": 1
+      "name": "1M context formatting",
+      "entry": {
+        "id": "big",
+        "price": 2,
+        "in": 1,
+        "out": 1,
+        "context": 1000000
+      },
+      "current": false,
+      "want": "in $1.00 \u00b7 out $1.00 \u00b7 1M ctx"
     },
     {
-     "name": "p6",
-     "slug": "p6",
-     "is_current": false,
-     "models": [
-      "m6"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p7",
-     "slug": "p7",
-     "is_current": false,
-     "models": [
-      "m7"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p8",
-     "slug": "p8",
-     "is_current": true,
-     "models": [
-      "m8"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p9",
-     "slug": "p9",
-     "is_current": false,
-     "models": [
-      "m9"
-     ],
-     "total_models": 1
+      "name": "sub-cent price keeps real value",
+      "entry": {
+        "id": "embed",
+        "price": 0.004,
+        "in": 0.004,
+        "out": 0,
+        "context": 32000
+      },
+      "current": false,
+      "want": "in $0.004 \u00b7 out $0.00 \u00b7 32k ctx"
     }
-   ],
-   "current_provider": "p8",
-   "max_providers": 5,
-   "max_models": 0,
-   "want": [
-    {
-     "name": "p0",
-     "slug": "p0",
-     "is_current": false,
-     "models": [
-      "m0"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p1",
-     "slug": "p1",
-     "is_current": false,
-     "models": [
-      "m1"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p2",
-     "slug": "p2",
-     "is_current": false,
-     "models": [
-      "m2"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p3",
-     "slug": "p3",
-     "is_current": false,
-     "models": [
-      "m3"
-     ],
-     "total_models": 1
-    },
-    {
-     "name": "p8",
-     "slug": "p8",
-     "is_current": true,
-     "models": [
-      "m8"
-     ],
-     "total_models": 1
-    }
-   ]
-  }
- ],
- "confirmation": [
-  {
-   "name": "session_default_labels",
-   "record": {
-    "model": "hermes-4",
-    "provider": "LiteLLM"
-   },
-   "want": "Model switched to `hermes-4`\nProvider: LiteLLM\n_(session only \u2014 add `--global` to persist)_"
-  },
-  {
-   "name": "global_clean_with_tokens_and_warning",
-   "record": {
-    "model": "sonnet-4.5",
-    "provider": "Anthropic",
-    "tokens": 272000,
-    "warning": "fallback model applied",
-    "scope": "global",
-    "labels": {
-     "switched": "Model switched to `{model}`",
-     "provider": "Provider: {provider}",
-     "context": "Context: {tokens} tokens",
-     "warning": "Warning: {warning}",
-     "saved_global": "Saved to config.yaml (`--global`)",
-     "session_only": "_(session only \u2014 add `--global` to persist)_",
-     "once": "(next turn only \u2014 restores after one response)"
-    }
-   },
-   "want": "Model switched to `sonnet-4.5`\nProvider: Anthropic\nContext: 272,000 tokens\nWarning: fallback model applied\nSaved to config.yaml (`--global`)"
-  },
-  {
-   "name": "global_write_failed_never_claims_clean_global",
-   "record": {
-    "model": "gpt-5.2",
-    "provider": "OpenAI",
-    "scope": "global",
-    "global_error": "config.yaml not updated (disk full)",
-    "labels": {
-     "switched": "Model switched to `{model}`",
-     "provider": "Provider: {provider}",
-     "context": "Context: {tokens} tokens",
-     "warning": "Warning: {warning}",
-     "saved_global": "Saved to config.yaml (`--global`)",
-     "session_only": "_(session only \u2014 add `--global` to persist)_",
-     "once": "(next turn only \u2014 restores after one response)"
-    }
-   },
-   "want": "Model switched to `gpt-5.2`\nProvider: OpenAI\nWarning: config.yaml not updated (disk full)\n_(session only \u2014 add `--global` to persist)_"
-  },
-  {
-   "name": "once_scope_restores_after_one_response",
-   "record": {
-    "model": "grok-4",
-    "provider": "xAI",
-    "tokens": 1000,
-    "scope": "once",
-    "labels": {
-     "switched": "Model switched to `{model}`",
-     "provider": "Provider: {provider}",
-     "context": "Context: {tokens} tokens",
-     "warning": "Warning: {warning}",
-     "saved_global": "Saved to config.yaml (`--global`)",
-     "session_only": "_(session only \u2014 add `--global` to persist)_",
-     "once": "(next turn only \u2014 restores after one response)"
-    }
-   },
-   "want": "Model switched to `grok-4`\nProvider: xAI\nContext: 1,000 tokens\n(next turn only \u2014 restores after one response)"
-  },
-  {
-   "name": "cli_flavor_labels",
-   "record": {
-    "model": "kimi-k2",
-    "provider": "Moonshot",
-    "scope": "global",
-    "labels": {
-     "switched": "  \u2713 Model switched: {model}",
-     "provider": "    Provider: {provider}",
-     "context": "    Context: {tokens} tokens",
-     "warning": "    \u26a0 {warning}",
-     "saved_global": "    Saved to config.yaml (--global)",
-     "session_only": "    (session only \u2014 add --global to persist)",
-     "once": "    (next turn only \u2014 restores after one response)"
-    }
-   },
-   "want": "  \u2713 Model switched: kimi-k2\n    Provider: Moonshot\n    Saved to config.yaml (--global)"
-  },
-  {
-   "name": "unknown_scope_falls_back_to_session",
-   "record": {
-    "model": "m",
-    "provider": "p",
-    "scope": "bogus"
-   },
-   "want": "Model switched to `m`\nProvider: p\n_(session only \u2014 add `--global` to persist)_"
-  }
- ]
+  ]
 }

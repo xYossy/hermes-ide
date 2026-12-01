@@ -7425,6 +7425,11 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
     ) -> SendResult:
         """Two-step select-menu model picker (provider → model) via ``ModelPickerView``."""
         def _build(_channel):
+            view = ModelPickerView(
+                providers=providers, current_model=current_model, current_provider=current_provider,
+                session_key=session_key, on_model_selected=on_model_selected,
+                allowed_user_ids=self._allowed_user_ids, allowed_role_ids=self._allowed_role_ids,
+            )
             try:
                 from hermes_cli.providers import get_label
                 provider_label = get_label(current_provider)
@@ -7432,17 +7437,8 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
                 provider_label = current_provider
             embed = discord.Embed(
                 title="⚙ Model Configuration",
-                description=(
-                    f"Current model: `{current_model or 'unknown'}`\n"
-                    f"Provider: {provider_label}\n\n"
-                    f"Select a provider:"
-                ),
+                description=view._provider_description(provider_label),
                 color=discord.Color.blue(),
-            )
-            view = ModelPickerView(
-                providers=providers, current_model=current_model, current_provider=current_provider,
-                session_key=session_key, on_model_selected=on_model_selected,
-                allowed_user_ids=self._allowed_user_ids, allowed_role_ids=self._allowed_role_ids,
             )
             return {"embed": embed, "view": view}, view
         return await self._send_prompt(chat_id, metadata, _build, fail_log="send_model_picker")
@@ -8255,6 +8251,29 @@ def _define_discord_view_classes() -> None:
         """Two-step select-menu model picker: provider dropdown → model dropdown,
         editing the original message in place. Times out after 2 minutes."""
 
+        SORT_CHOICES = (
+            ("catalog", "Catalog order"),
+            ("price", "Price, cheapest first"),
+            ("name", "Name A–Z"),
+            ("context", "Context window, largest first"),
+        )
+
+        def _sort_label(self, mode: str = None) -> str:
+            mode = mode if mode is not None else self.sort_mode
+            for m, label in self.SORT_CHOICES:
+                if m == mode:
+                    return label
+            return self.SORT_CHOICES[0][1]
+
+        def _provider_description(self, provider_label: str) -> str:
+            return (
+                "Current model: `" + str(self.current_model or 'unknown') + "`\n"
+                "Provider: " + str(provider_label) + "\n"
+                "Sort models: **" + self._sort_label() + "**\n"
+                "\n"
+                "Select a provider:"
+            )
+
         def __init__(
             self, providers: list, current_model: str, current_provider: str, session_key: str,
             on_model_selected, allowed_user_ids: set, allowed_role_ids: Optional[set] = None,
@@ -8267,6 +8286,7 @@ def _define_discord_view_classes() -> None:
             self.on_model_selected = on_model_selected
             self._selected_provider: str = ""
             self._pending_expensive_model: str = ""
+            self.sort_mode: str = "catalog"
             self._build_provider_select()
 
         def _add_button(self, label: str, style, custom_id: str, callback) -> None:
@@ -8301,6 +8321,8 @@ def _define_discord_view_classes() -> None:
                 "Choose a provider...", options[:_DISCORD_SELECT_MAX_OPTIONS], "model_provider_select",
                 self._on_provider_selected,
             )
+            sort_options = [discord.SelectOption(label=label, value=mode, default=(mode == self.sort_mode)) for mode, label in self.SORT_CHOICES]
+            self._add_select("Sort models...", sort_options, "model_sort_select", self._on_sort_selected)
             self._add_button("Cancel", discord.ButtonStyle.red, "model_cancel", self._on_cancel)
 
         def _build_model_select(self, provider_slug: str):
@@ -8314,19 +8336,34 @@ def _define_discord_view_classes() -> None:
             models = provider.get("models", [])
             if not models:
                 return
+            try:
+                from hermes_cli import model_sort, modelcmd
+                entries = model_sort.picker_entries(provider_slug, models)
+                ordered_ids = modelcmd.sort_model_entries(entries, self.sort_mode, self.current_model)
+                entry_by_id = {e["id"]: e for e in entries}
+                ordered_entries = [entry_by_id[mid] for mid in ordered_ids if mid in entry_by_id]
+                models = [e["id"] for e in ordered_entries]
+                notes = {e["id"]: modelcmd.model_option_note(e, e["id"] == self.current_model) for e in ordered_entries}
+            except Exception:
+                models = list(provider.get("models", []))
+                notes = {}
+            if not models:
+                return
             chunks = [
                 models[i : i + _DISCORD_SELECT_MAX_OPTIONS]
                 for i in range(0, len(models), _DISCORD_SELECT_MAX_OPTIONS)
             ][: _DISCORD_SELECT_MAX_ROWS - 2]
             placeholder_base = f"Choose a model from {provider.get('name', provider_slug)}"
             for idx, chunk in enumerate(chunks):
-                options = [
-                    discord.SelectOption(
+                options = []
+                for model_id in chunk:
+                    desc = notes.get(model_id, "") or ""
+                    desc = _truncate_discord_component_text(desc, _DISCORD_SELECT_FIELD_LIMIT) if desc.strip() else None
+                    options.append(discord.SelectOption(
                         label=_truncate_discord_component_text(model_id.split("/")[-1], _DISCORD_SELECT_FIELD_LIMIT),
                         value=_truncate_discord_component_text(model_id, _DISCORD_SELECT_FIELD_LIMIT),
-                    )
-                    for model_id in chunk
-                ]
+                        description=desc,
+                    ))
                 suffix = f" ({idx + 1}/{len(chunks)})" if len(chunks) > 1 else ""
                 self._add_select(
                     f"{placeholder_base}{suffix}...", options, f"model_model_select_{idx}", self._on_model_selected)
@@ -8399,6 +8436,23 @@ def _define_discord_view_classes() -> None:
                 return
             await self._switch_selected_model(interaction, self._pending_expensive_model)
 
+        async def _on_sort_selected(self, interaction: discord.Interaction):
+            if not await self._gate(interaction, resolved_msg=None, unauth_msg=_UNAUTHORIZED):
+                return
+            try:
+                self.sort_mode = interaction.data["values"][0]
+            except Exception:
+                pass
+            from hermes_cli import modelcmd
+            self.sort_mode = modelcmd.normalize_sort_mode(self.sort_mode)
+            self._build_provider_select()
+            try:
+                from hermes_cli.providers import get_label
+                provider_label = get_label(self.current_provider)
+            except Exception:
+                provider_label = self.current_provider
+            await self._edit(interaction, self._provider_description(provider_label))
+
         async def _on_back(self, interaction: discord.Interaction):
             if not await self._gate(interaction, resolved_msg=None, unauth_msg=_UNAUTHORIZED):
                 return
@@ -8408,10 +8462,7 @@ def _define_discord_view_classes() -> None:
                 provider_label = get_label(self.current_provider)
             except Exception:
                 provider_label = self.current_provider
-            await self._edit(
-                interaction,
-                f"Current model: `{self.current_model or 'unknown'}`\nProvider: {provider_label}\n\nSelect a provider:",
-            )
+            await self._edit(interaction, self._provider_description(provider_label))
 
         async def _on_cancel(self, interaction: discord.Interaction):
             self.resolved = True
