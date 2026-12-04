@@ -203,11 +203,15 @@ def worker_env(
 ) -> Dict[str, str]:
     """Env for a worker session.
 
-    ``HERMES_HOME`` is dropped so ``-p <profile>`` owns profile resolution in
-    the child (same rule as the cron scheduler). The research handoff vars are
-    absolute values this runner chose — never derived from untrusted content.
+    ``HERMES_HOME`` is passed through unchanged: profile resolution must use
+    the install's own home, not the native default ``~/.hermes`` (which has no
+    ``profiles/`` here and would make every lane die with "Profile does not
+    exist"). ``-p <profile>`` still selects the profile, so HERMES_HOME only
+    fixes the root that profiles live under. Only ``HERMES_TUI`` is dropped.
+    The research handoff vars are absolute values this runner chose — never
+    derived from untrusted content.
     """
-    env = {key: value for key, value in os.environ.items() if key not in ("HERMES_HOME", "HERMES_TUI")}
+    env = {key: value for key, value in os.environ.items() if key not in ("HERMES_TUI",)}
     env[EVIDENCE_ENV] = str(evidence)
     if lane is not None:
         env[LANE_ENV] = str(lane)

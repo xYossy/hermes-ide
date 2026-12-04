@@ -826,7 +826,9 @@ class TestInjectionStaysData:
             directory / "report.md"
         ).read_text(encoding="utf-8")
 
-    def test_worker_env_carries_only_the_ledger_handoff(self, home: Path) -> None:
+    def test_worker_env_carries_only_the_ledger_handoff(self, home: Path, monkeypatch) -> None:
+        known_home = home / "known-hermes-home"
+        monkeypatch.setenv("HERMES_HOME", str(known_home))
         job_id, _directory = _make_job(home, questions=None)
         _seed_evidence(_directory, GOOD_URL)
         spawn = FakeSpawn()
@@ -837,12 +839,18 @@ class TestInjectionStaysData:
         )
         assert lane_env["HERMES_RESEARCH_LANE"] == "0"
         assert lane_env["HERMES_RESEARCH_JOB"] == job_id
-        # Profile resolution stays with -p; the runner does not leak its own
-        # HERMES_HOME into the worker.
-        assert "HERMES_HOME" not in lane_env
+        # HERMES_HOME is passed through unchanged so profile resolution uses the
+        # install's own home (not the native default); -p still selects profile.
+        assert lane_env["HERMES_HOME"] == str(known_home)
         # Writer env records no lane (no retrieval, no lane attribution).
         writer_env = spawn.envs[-1]
         assert "HERMES_RESEARCH_LANE" not in writer_env
+
+    def test_worker_env_keeps_custom_hermes_home(self, tmp_path: Path, monkeypatch) -> None:
+        custom_home = tmp_path / "home"
+        monkeypatch.setenv("HERMES_HOME", str(custom_home))
+        env = runner.worker_env(evidence=Path("/tmp/ev"), lane=0)
+        assert env["HERMES_HOME"] == str(custom_home)
 
 
 # ---------------------------------------------------------------------------

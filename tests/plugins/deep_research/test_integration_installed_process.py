@@ -40,6 +40,7 @@ with open(calls_path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps({{
         "argv": argv,
         "env_keys": sorted(k for k in os.environ if k.startswith("HERMES")),
+    "hermes_home": os.environ.get("HERMES_HOME"),
         "is_writer": is_writer,
         "prompt_has_marker": {marker!r} in prompt,
     }}) + "\\n")
@@ -181,7 +182,9 @@ class TestInstalledProcessHappyPath:
             # Worker env carries only the documented research handoff.
             assert "HERMES_RESEARCH_EVIDENCE" in lane_call["env_keys"]
             assert "HERMES_RESEARCH_JOB" in lane_call["env_keys"]
-            assert "HERMES_HOME" not in lane_call["env_keys"]
+            # HERMES_HOME is passed through unchanged for profile resolution while -p still selects the profile.
+            assert "HERMES_HOME" in lane_call["env_keys"]
+            assert lane_call["hermes_home"] == os.environ["HERMES_HOME"]
             # The writer session is restricted to the read-only toolset.
             assert writer_call["is_writer"] is True
         finally:
