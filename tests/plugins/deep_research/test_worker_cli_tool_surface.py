@@ -272,9 +272,15 @@ class TestNoFileWorkerToolSurface:
         # proves the plugin loaded in the child), and no filesystem tools.
         from toolsets import resolve_toolset
 
+        # Core browser-automation tools that ride with the browser toolset (see the `# ride with the browser` list in toolsets.py).
+        BROWSER_VAULT_TOOLS = {
+            "browser_vault_enter_code", "browser_vault_fill",
+            "browser_vault_save_login", "browser_vault_unlock",
+            "browser_vault_list",
+        }
         surface = set(resolve_toolset("web", include_registry=False)) | set(
             resolve_toolset("browser", include_registry=False)
-        )
+        ) | BROWSER_VAULT_TOOLS
         assert names - surface <= {OVERLAY_WEB_TOOL, "delegate_research"}
         assert not names & FILE_TOOLS
         assert not names & {"terminal", "process", "execute_code"}

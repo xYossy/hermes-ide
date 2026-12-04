@@ -281,3 +281,44 @@ class TestLedgerContents:
     def test_lane_defaults_to_zero_without_env(self, ledger_env: Path, monkeypatch) -> None:
         monkeypatch.delenv(evidence.LANE_ENV, raising=False)
         assert evidence.current_lane() == 0
+
+
+class TestReaderMcpEvidence:
+    def test_reader_mcp_fetch_records_url(self, ledger_env: Path) -> None:
+        result = {"success": True, "content": "x" * 500}
+        evidence.handle_post_tool_call(
+            tool_name="mcp__oc__fetch_page",
+            args={"url": "https://example.com/a"},
+            result=result,
+        )
+        records = _lines(ledger_env)
+        assert [r["url"] for r in records] == ["https://example.com/a"]
+        assert records[0]["tool"] == "mcp__oc__fetch_page"
+
+    def test_reader_mcp_short_result_records_nothing(self, ledger_env: Path) -> None:
+        result = {"success": True, "content": "x" * 50}
+        evidence.handle_post_tool_call(
+            "mcp__oc__fetch_page", {"url": "https://example.com/a"}, result
+        )
+        _assert_empty_private_ledger(ledger_env)
+
+    def test_non_reader_mcp_records_nothing(self, ledger_env: Path) -> None:
+        result = {"success": True, "content": "x" * 500}
+        evidence.handle_post_tool_call(
+            "mcp__filesystem__read_file", {"path": "/etc/hosts"}, result
+        )
+        _assert_empty_private_ledger(ledger_env)
+
+    def test_search_named_mcp_records_nothing(self, ledger_env: Path) -> None:
+        result = {"success": True, "content": "x" * 500}
+        evidence.handle_post_tool_call(
+            "mcp__oc__search", {"url": "https://example.com/a"}, result
+        )
+        _assert_empty_private_ledger(ledger_env)
+
+    def test_reader_mcp_error_result_records_nothing(self, ledger_env: Path) -> None:
+        result = {"success": True, "content": "x" * 500, "error": "boom"}
+        evidence.handle_post_tool_call(
+            "mcp__oc__fetch_page", {"url": "https://example.com/a"}, result
+        )
+        _assert_empty_private_ledger(ledger_env)

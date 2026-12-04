@@ -5,8 +5,9 @@ A ``post_tool_call`` hook records *fetched* sources into the job's private
 canonical ledger path in the environment — ordinary conversations (including
 the parent that started the job) record nothing.
 
-Only successful fetches count as evidence. ``web_search`` snippets are
-discovery, never evidence. Page bodies and secrets are never written.
+Only successful fetches by the built-in retrievers or a reader MCP tool, with
+content present, count as evidence. ``web_search`` snippets are discovery,
+never evidence. Page bodies and secrets are never written.
 """
 
 from __future__ import annotations
@@ -164,6 +165,122 @@ def _result_indicates_error(payload: Optional[Dict[str, Any]]) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# Reader MCP tools (conservative recognition)
+# ---------------------------------------------------------------------------
+
+
+def is_reader_mcp_tool(name: Any) -> bool:
+    """Whether ``name`` names an MCP tool that reads a single web page.
+
+    The check is structural, not vendor-specific: the tool must be an MCP tool
+    (``mcp__`` prefix) whose final ``__``-segment reads like a page fetcher,
+    and must not look like a listing/search. Vendor tool names are never
+    hardcoded here.
+    """
+    if not isinstance(name, str) or not name.startswith("mcp__"):
+        return False
+    segment = name.rsplit("__", 1)[-1].lower()
+    reader_markers = ("fetch", "read_page", "get_page", "extract_page", "scrape_page")
+    if not any(marker in segment for marker in reader_markers):
+        return False
+    # Listing/search-style tools are never evidence even if they accept a URL.
+    listing_markers = ("search", "list", "find", "query")
+    if any(marker in segment for marker in listing_markers):
+        return False
+    return True
+
+
+def _is_http_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    v = value.strip().lower()
+    return v.startswith("http://") or v.startswith("https://")
+
+
+def _urls_from_args(args: Any) -> List[str]:
+    """Explicit http(s) URLs carried by a tool call's arguments.
+
+    Accepts ``url``/``uri``/``href`` (single string) and a ``urls`` list of
+    http(s) strings. Non-http values (paths, ids) yield nothing, so a
+    filesystem read or an id-based lookup can never fabricate evidence.
+    """
+    if not isinstance(args, dict):
+        return []
+    out: List[str] = []
+    for key in ("url", "uri", "href"):
+        value = args.get(key)
+        if _is_http_url(value):
+            out.append(value.strip())
+    value = args.get("urls")
+    if isinstance(value, list):
+        for item in value:
+            if _is_http_url(item):
+                out.append(item.strip())
+    # De-duplicate while preserving order so one ledger line per distinct URL.
+    seen: set = set()
+    unique: List[str] = []
+    for url in out:
+        if url not in seen:
+            seen.add(url)
+            unique.append(url)
+    return unique
+
+
+_CONTENT_KEYS = frozenset(
+    {
+        "content",
+        "text",
+        "markdown",
+        "body",
+        "html",
+        "page",
+        "page_content",
+        "extracted",
+        "article",
+        "result",
+        "data",
+    }
+)
+_META_KEYS = frozenset(
+    {"url", "uri", "href", "title", "error", "success", "status", "normalized_url"}
+)
+
+
+def _content_length_from_value(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, dict):
+        total = 0
+        found_content = False
+        for key, val in value.items():
+            if key.lower() in _CONTENT_KEYS:
+                found_content = True
+                total += _content_length_from_value(val)
+        if not found_content:
+            # Unknown shape: count all non-metadata string values rather than
+            # nothing, so a reader that returns a differently-named field still
+            # passes when it carries real text.
+            for key, val in value.items():
+                if key.lower() in _META_KEYS:
+                    continue
+                total += _content_length_from_value(val)
+        return total
+    if isinstance(value, list):
+        return sum(_content_length_from_value(item) for item in value)
+    return 0
+
+
+def _content_length(result: Any) -> int:
+    """Characters of text carried by a tool result (parsed or raw)."""
+    payload = _parse_result(result)
+    if payload is not None:
+        return _content_length_from_value(payload)
+    if isinstance(result, str):
+        return len(result.strip())
+    return 0
+
+
 def fetched_urls_from_result(tool_name: str, args: Dict[str, Any], result: Any) -> List[Dict[str, str]]:
     """URLs (plus titles) proven fetched by this call; empty when not provable.
 
@@ -203,6 +320,29 @@ def fetched_urls_from_result(tool_name: str, args: Dict[str, Any], result: Any) 
             out.append({"url": url.strip(), "title": ""})
         return out
 
+    # Reader MCP tools: a page reader that returns real content for an explicit
+    # http(s) URL. We cannot trust the URL alone; content must be present.
+    if is_reader_mcp_tool(tool_name):
+        if not isinstance(args, dict):
+            return []
+        urls = _urls_from_args(args)
+        if not urls:
+            return []
+        # Reuse the shared error check for dict results; a plain string result
+        # is acceptable (no error field to inspect).
+        if isinstance(payload, dict) and _result_indicates_error(payload):
+            return []
+        if _content_length(result) < 200:
+            return []
+        title = ""
+        if isinstance(payload, dict):
+            t = payload.get("title")
+            if isinstance(t, str):
+                title = t
+        for url in urls:
+            out.append({"url": url, "title": title})
+        return out
+
     return out
 
 
@@ -218,7 +358,9 @@ def handle_post_tool_call(tool_name: str = "", args: Any = None, result: Any = N
     Never raises into the host.
     """
     try:
-        if tool_name in DISCOVERY_TOOLS or tool_name not in FETCH_TOOLS:
+        if tool_name in DISCOVERY_TOOLS:
+            return
+        if not (tool_name in FETCH_TOOLS or is_reader_mcp_tool(tool_name)):
             return
         path = evidence_ledger_path()
         if path is None:
