@@ -1660,6 +1660,14 @@ class GatewayTurnMixin:
             _sanitize_gateway_final_response, _should_clear_resume_pending_after_turn,
         )
         response = agent_result.get("final_response") or ""
+        # A reply that is only model special-token markup IS an empty reply, so decide that
+        # here and not at the transport. The adapter strips the same tokens at send time; a
+        # strip that late left the reply empty after every empty-response boundary had
+        # already accepted it as text, and the user saw silence instead of the shared
+        # no-response explanation.
+        from gateway.response_filters import strip_model_control_tokens
+
+        response = strip_model_control_tokens(response)
         # Hidden-reasoning-only retry exhaustion: the loop's sentinel text doubles as final_response
         # and would be delivered verbatim (peer agents would ingest it as a completed turn).
         if _is_gateway_hidden_reasoning_incomplete_turn(agent_result):
