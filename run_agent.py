@@ -4113,15 +4113,18 @@ class AIAgent(
                 def _on_session_turn_lease_wait(elapsed: float) -> None:
                     nonlocal _lease_waited
                     _lease_waited = True
+                    from agent.turn_facade_lease import emit_lease_wait_status
                     if elapsed < 1.0:
-                        self._emit_status(
+                        emit_lease_wait_status(
+                            self,
                             "⏳ Another Hermes process is using this session; "
-                            "waiting for it to finish before starting your turn..."
+                            "waiting for it to finish before starting your turn...",
                         )
                     else:
-                        self._emit_status(
+                        emit_lease_wait_status(
+                            self,
                             "⏳ Still waiting for the other Hermes process on "
-                            f"this session ({int(elapsed)}s)..."
+                            f"this session ({int(elapsed)}s)...",
                         )
 
                 if not _turn_db.acquire_session_turn_lease(

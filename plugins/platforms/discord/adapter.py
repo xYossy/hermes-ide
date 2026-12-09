@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 
 TYPING_REFRESH_TIMEOUT_SECONDS = 90.0
 
+# Floor for "what did this process miss", not for "what is still unanswered": anything older
+# than boot cannot have been missed by this process being absent, it is ordinary backlog.
+_PROCESS_BOOT_TS = dt.datetime.now(dt.timezone.utc)
+
 _DISCORD_MARKDOWN_LINK_LABEL_RE = re.compile(r"([\\\[\]])")
 _DISCORD_URL_LABEL_SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -3331,7 +3335,12 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
                 message_id = str(getattr(message, "id", ""))
                 self._record_discord_message_seen(message, status="discovered")
                 # Live events may race this REST scan: check without claiming; ingress owns the dedup write.
-                if self._dedup.contains(message_id):
+                # A deduped message with no live claim is nobody's work any more — it was parked
+                # during a startup restore and never drained — so the scan has to rescue it.
+                if self._dedup.contains(message_id) and (
+                    self._discord_message_has_active_claim(message_id)
+                    or self._discord_message_is_fresh(message, 90)
+                ):
                     continue
                 if not await self._should_backfill_discord_message(message):
                     continue
@@ -3414,6 +3423,26 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
         after = dt.datetime.now(dt.timezone.utc) - dt.timedelta(
             seconds=self._missed_message_backfill_window_seconds()
         )
+        # The window is a hard floor, not a target: a completed scan already covered everything
+        # before its own completion, so re-reading that span only resurrects messages nobody
+        # answers. A restart gap is by definition after it.
+        last_scan = self._last_recovery_scan_completed_at()
+        if last_scan is not None and last_scan > after:
+            after = last_scan
+        # A restart must not resurrect long-past messages: an hour-wide window alone reaches
+        # back over ordinary backlog, so keep a ten-minute grace before this process booted.
+        boot_floor = _PROCESS_BOOT_TS - dt.timedelta(seconds=600)
+        if boot_floor > after:
+            after = boot_floor
+        # The predecessor's own heartbeat is a measured gap: everything after it arrived while
+        # nothing was listening, so nothing before it needs a grace. Ten seconds, not the 600s
+        # boot grace, because the heartbeat is written every ~30s: that tolerance covers clock
+        # skew without reopening ordinary backlog the bot was up and simply never answered.
+        last_alive = self._previous_gateway_last_alive()
+        if last_alive is not None:
+            gap_floor = last_alive - dt.timedelta(seconds=10)
+            if gap_floor > after:
+                after = gap_floor
         limit = self._missed_message_backfill_limit()
         seen: set[str] = set()
         candidate_channels = []
@@ -3852,6 +3881,21 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
             return status == "responded" and bool(replied) and not bool(outage)
         return bool(self._with_discord_recovery_db(_op, default=False))
 
+    @staticmethod
+    def _discord_message_is_fresh(message: Any, seconds: float) -> bool:
+        """True while the message is younger than ``seconds``.
+
+        Guards the window between live ingestion (dedup write) and the claim row:
+        a message that fresh may still be owned by the live path, an older one
+        cannot be.
+        """
+        created = getattr(message, "created_at", None)
+        if not isinstance(created, dt.datetime):
+            return False
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=dt.timezone.utc)
+        return (dt.datetime.now(dt.timezone.utc) - created).total_seconds() < seconds
+
     def _discord_message_has_active_claim(self, message_id: str) -> bool:
         if not message_id:
             return False
@@ -3902,6 +3946,52 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
                 (now, status, scanned, missed, dispatched, error, scan_id),
             )
         self._with_discord_recovery_db(_op)
+
+    def _last_recovery_scan_completed_at(self) -> Optional[dt.datetime]:
+        """Completion time of the most recent finished scan, or None when the ledger has none."""
+        def _op(conn):
+            row = conn.execute(
+                "SELECT completed_at FROM discord_recovery_scans WHERE completed_at IS NOT NULL "
+                "ORDER BY completed_at DESC LIMIT 1",
+            ).fetchone()
+            return str(row[0]) if row else None
+
+        raw = self._with_discord_recovery_db(_op)
+        if not raw:
+            return None
+        try:
+            completed = dt.datetime.fromisoformat(raw)
+        except (TypeError, ValueError):
+            return None
+        if completed.tzinfo is None:
+            completed = completed.replace(tzinfo=dt.timezone.utc)
+        return completed
+
+    def _previous_gateway_last_alive(self) -> Optional[dt.datetime]:
+        """Last heartbeat of the gateway that ran before this process, or None on a first start.
+
+        ``gateway/status.py`` preserves the predecessor's ``gateway_state.json`` as
+        ``gateway_state.prev.json`` when it overwrites the file, which is the only record of
+        exactly when the outage began.
+        """
+        from gateway.status import PREVIOUS_RUNTIME_STATUS_FILE, normalize_updated_at
+        from hermes_constants import get_process_hermes_home
+
+        # The launch home, like the writer: the runtime status file is not profile-scoped.
+        path = get_process_hermes_home() / PREVIOUS_RUNTIME_STATUS_FILE
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        normalized = normalize_updated_at(payload.get("updated_at"))
+        if not normalized:
+            return None
+        try:
+            return dt.datetime.fromisoformat(normalized)
+        except ValueError:
+            return None
 
     def _get_discord_command_sync_policy(self) -> str:
         raw = _scoped_gate_env("DISCORD_COMMAND_SYNC_POLICY", "safe").lower()
@@ -7461,6 +7551,73 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
             return {"embed": embed, "view": view}, view
         return await self._send_prompt(chat_id, metadata, _build, fail_log="send_choice_picker")
 
+    async def send_panel_message(
+        self, chat_id: str, content: str = "", embed_fields: Any = None,
+        button_label: str = "Model wechseln", button_custom_id: str = "panel:open",
+        on_button: Any = None, invoke: Any = None, metadata: Optional[Dict[str, Any]] = None,
+    ) -> SendResult:
+        def _build(_channel):
+            try:
+                from . import hub_bridge
+            except Exception:
+                try:
+                    from plugins.platforms.discord import hub_bridge
+                except Exception:
+                    hub_bridge = None
+            allowed_user_ids = self._allowed_user_ids
+            allowed_role_ids = self._allowed_role_ids
+            authorize = lambda interaction: _component_check_auth(
+                interaction, allowed_user_ids, allowed_role_ids)
+            async def _invoke(channel_id, user_id, custom_id):
+                if invoke is not None:
+                    r = invoke(channel_id, user_id, custom_id)
+                    if inspect.isawaitable(r):
+                        r = await r
+                    return r
+                if on_button is not None:
+                    r = on_button(channel_id, user_id, custom_id)
+                    if inspect.isawaitable(r):
+                        r = await r
+                    return r
+                return {"kind": "message", "content": "no handler"}
+            view = None
+            if hub_bridge is not None:
+                view = hub_bridge.PanelView.make_view(
+                    button_label=button_label, button_custom_id=button_custom_id,
+                    allowed_user_ids=allowed_user_ids, allowed_role_ids=allowed_role_ids,
+                    authorize=authorize, invoke=_invoke)
+            embed = None
+            if isinstance(embed_fields, dict):
+                embed = hub_bridge.build_embed(embed_fields) if hub_bridge else None
+            elif isinstance(embed_fields, list):
+                embed = None
+                if hub_bridge is not None:
+                    embed = hub_bridge.build_embed({"fields": embed_fields})
+            send_kwargs = {"content": content}
+            if embed is not None:
+                send_kwargs["embed"] = embed
+            if view is not None:
+                send_kwargs["view"] = view
+            return send_kwargs, view
+        if not self._client or not DISCORD_AVAILABLE:
+            return SendResult(success=False, error="Not connected")
+        try:
+            channel = await self._resolve_channel(_prompt_target_id(chat_id, metadata))
+            send_kwargs, view = _build(channel)
+            msg = await channel.send(**send_kwargs)
+            if view is not None:
+                view._message = msg
+                client = getattr(self, "_client", None)
+                if client is not None and hasattr(client, "add_view"):
+                    try:
+                        client.add_view(view)
+                    except Exception as exc:
+                        logger.warning("add_view failed: %s", exc)
+            return SendResult(success=True, message_id=str(msg.id))
+        except Exception as e:
+            logger.warning("[%s] send_panel_message failed: %s", self.name, e)
+            return SendResult(success=False, error=str(e))
+
     def _get_parent_channel_id(self, channel: Any) -> Optional[str]:
         """Return the parent channel ID for a Discord thread-like channel, if present."""
         parent = getattr(channel, "parent", None)
@@ -7492,6 +7649,9 @@ class DiscordAdapter(DiscordMediaMixin, BasePlatformAdapter):
             parent = getattr(channel, "parent", None)
             if parent and self._is_forum_parent(parent):
                 topic = getattr(parent, "topic", None)
+            if not topic:
+                # Discord threads have no .topic attribute; their name is their topic.
+                topic = getattr(channel, "name", None)
         return topic
 
     def _format_thread_chat_name(self, thread: Any) -> str:
@@ -8310,7 +8470,16 @@ def _define_discord_view_classes() -> None:
             self.clear_items()
             options = []
             for p in self.providers:
-                count = p.get("total_models", len(p.get("models", [])))
+                models = p.get("models", []) or []
+                # Count the model options the picker actually renders for this
+                # provider (embedding/rerank rows filtered, capped at the
+                # Discord select/view budget), computed fresh on every open
+                # rather than trusting a stored total_models value.
+                try:
+                    from hermes_cli import model_sort
+                    count = len(model_sort.selectable_model_ids(p.get("slug"), models))
+                except Exception:
+                    count = len(models)
                 options.append(discord.SelectOption(
                     label=_truncate_discord_component_text(f"{p['name']} ({count} models)", _DISCORD_SELECT_FIELD_LIMIT),
                     value=p["slug"], description="current" if p.get("is_current") else None,

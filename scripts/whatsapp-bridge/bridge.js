@@ -1121,6 +1121,25 @@ app.post('/read', async (req, res) => {
   }
 });
 
+app.post('/react', async (req, res) => {
+  if (!sock || connectionState !== 'connected') {
+    return res.status(503).json({ error: 'Not connected' });
+  }
+  const messageId = String(req.body?.messageId || '').trim();
+  const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji : '';
+  if (!messageId) return res.status(400).json({ error: 'messageId required' });
+  const cached = messageStore.get(messageId);
+  const key = cached?.key || req.body?.key;
+  if (!key?.remoteJid) return res.status(404).json({ error: 'message not found' });
+  try {
+    await sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
+    return res.json({ success: true });
+  } catch (err) {
+    console.warn('[bridge] failed to send reaction:', err.message);
+    return res.status(500).json({ error: 'Failed to send reaction' });
+  }
+});
+
 // Chat info
 app.get('/chat/:id', async (req, res) => {
   const chatId = req.params.id;

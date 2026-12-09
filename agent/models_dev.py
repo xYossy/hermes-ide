@@ -349,6 +349,28 @@ def _commit_registry(data: Dict[str, Any], *, etag: str = "", where: str) -> Non
         sum(len(p.get("models", {})) for p in data.values() if isinstance(p, dict)),
     )
 
+def clear_models_dev_cache() -> None:
+    """Drop the in-memory and on-disk models.dev registry so the next lookup refetches.
+
+    Used by ``/model --refresh`` / ``hermes model --refresh`` (via
+    ``hermes_cli.models.clear_provider_models_cache()``).
+    """
+    global _models_dev_cache, _models_dev_cache_time, _models_dev_retry_after, _models_dev_refresh_in_flight
+    with _models_dev_fetch_lock:
+        _models_dev_cache = {}
+        _models_dev_cache_time = 0
+        _models_dev_retry_after = 0
+    with _models_dev_refresh_lock:
+        _models_dev_refresh_in_flight = False
+    try:
+        cache_path = _get_cache_path()
+        if cache_path.exists():
+            cache_path.unlink()
+    except Exception:
+        pass
+    _clear_etag()
+
+
 
 def _confirm_cache_not_modified(*, where: str) -> None:
     """After a 304: clear backoff and re-mark the held cache fresh (disk is untouched — only the

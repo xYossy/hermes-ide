@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from gateway.config import Platform
 from gateway.platforms.base import MessageEvent, MessageType
 from gateway.session import build_session_key
 from tests.gateway.restart_test_helpers import (
@@ -568,3 +569,136 @@ async def test_read_only_status_and_context_stay_pre_gate_while_draining():
     assert await runner._handle_message(_make_event("/context")) == "context-ok"
     status.assert_awaited_once()
     context.assert_awaited_once()
+
+
+# ── quiet drain refusal: a ⏳ reaction replaces the chat text on Discord ─────
+
+
+class _ReactionAdapter(RestartTestAdapter):
+    """Drain-refusing adapter carrying the reaction gate the refusal consults."""
+
+    def __init__(self, *, reactions_enabled: bool = True):
+        super().__init__(Platform.DISCORD)
+        self.reaction_calls: list[tuple[object, str]] = []
+        self._reactions_on = reactions_enabled
+
+    def _reactions_enabled(self) -> bool:
+        return self._reactions_on
+
+    async def _add_reaction(self, raw, emoji):
+        self.reaction_calls.append((raw, emoji))
+        return True
+
+
+def _make_refusal_runner(*, platform=Platform.DISCORD, reactions_enabled=True):
+    """Gate runner whose adapter is hub-capable (so the drain refuses instead of
+    admitting the event locally) and records reaction receipts."""
+    runner, _mock_adapter = _make_gate_runner()
+    adapter = _ReactionAdapter(reactions_enabled=reactions_enabled)
+    adapter.supports_overlap_restart = True
+    adapter.admits_owned_work_while_draining = lambda _source=None: False
+    adapter.handoff_event = AsyncMock(return_value=False)
+    runner.adapters = {platform: adapter}
+    runner._draining = True
+    runner._restart_requested = True
+    return runner, adapter
+
+
+def _make_refusal_event(text: str, *, platform=Platform.DISCORD, is_bot=False):
+    return MessageEvent(
+        text=text,
+        message_type=MessageType.TEXT,
+        source=make_restart_source(platform=platform, is_bot=is_bot),
+        message_id="m1",
+        raw_message=object(),
+        internal=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_discord_cold_drain_refusal_with_reactions_posts_no_chat_text():
+    runner, adapter = _make_refusal_runner()
+    event = _make_refusal_event("one more thing…")
+
+    result = await runner._handle_message(event)
+
+    assert not result
+    assert adapter.reaction_calls == [(event.raw_message, "⏳")]
+
+
+@pytest.mark.asyncio
+async def test_discord_busy_drain_refusal_with_reactions_posts_no_chat_text():
+    runner, adapter = _make_refusal_runner()
+    _mark_busy(runner)
+    event = _make_refusal_event("and another thing")
+
+    result = await runner._handle_message(event)
+
+    assert not result
+    assert adapter.reaction_calls == [(event.raw_message, "⏳")]
+
+
+@pytest.mark.asyncio
+async def test_discord_drain_refusal_keeps_the_text_when_reactions_are_off():
+    runner, adapter = _make_refusal_runner(reactions_enabled=False)
+    event = _make_refusal_event("/compress here")
+
+    result = await runner._handle_message(event)
+
+    assert isinstance(result, str) and _DRAIN_NOTICE_MARKER in result
+    assert adapter.reaction_calls == []
+
+
+@pytest.mark.asyncio
+async def test_non_discord_drain_refusal_keeps_the_text_and_never_reacts():
+    runner, adapter = _make_refusal_runner(platform=Platform.WHATSAPP)
+    event = _make_refusal_event("/compress here", platform=Platform.WHATSAPP)
+
+    result = await runner._handle_message(event)
+
+    assert isinstance(result, str) and _DRAIN_NOTICE_MARKER in result
+    assert adapter.reaction_calls == []
+
+
+@pytest.mark.asyncio
+async def test_bot_sender_drain_refusal_keeps_the_text_and_never_reacts():
+    runner, adapter = _make_refusal_runner()
+    event = _make_refusal_event("bot chatter", is_bot=True)
+    notice = runner._slash_drain_gate_notice("compress", event.source)
+    assert notice is not None
+
+    assert await runner._quiet_drain_refusal(event, notice) == notice
+    assert adapter.reaction_calls == []
+
+
+@pytest.mark.asyncio
+async def test_failed_reaction_falls_back_to_the_chat_text():
+    runner, adapter = _make_refusal_runner()
+    adapter._add_reaction = AsyncMock(side_effect=ConnectionError("hub detached"))
+    event = _make_refusal_event("still there?")
+
+    result = await runner._handle_message(event)
+
+    assert isinstance(result, str) and _DRAIN_NOTICE_MARKER in result
+
+
+@pytest.mark.asyncio
+async def test_busy_drain_admission_quiets_into_a_reaction_on_discord():
+    runner, adapter = _make_refusal_runner()
+    event = _make_refusal_event("plate is full")
+
+    assert await runner._busy_drain_admission(event, "qk") == ""
+    assert adapter.reaction_calls == [(event.raw_message, "⏳")]
+
+
+@pytest.mark.asyncio
+async def test_quick_command_dispatch_returns_an_empty_reply_after_the_reaction():
+    runner, adapter = _make_refusal_runner()
+    event = _make_refusal_event("/deploy")
+
+    handled, result, command = await runner._hm_dispatch_quick_and_plugin_commands(
+        event, event.source, "deploy"
+    )
+
+    assert (handled, result, command) == (True, "", "deploy")
+    assert adapter.reaction_calls == [(event.raw_message, "⏳")]

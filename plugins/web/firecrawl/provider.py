@@ -31,7 +31,14 @@ def _load_firecrawl_cls() -> type:
     """Import and cache ``firecrawl.Firecrawl`` (lazy_deps install hint → ImportError)."""
     global _FIRECRAWL_CLS_CACHE
     if _FIRECRAWL_CLS_CACHE is None:
-        lazy_ensure("search.firecrawl")
+        # pm speaks pyproject extra names, not tools.lazy_deps feature keys.
+        # The dotted "search.firecrawl" key is never a valid pm extra (pm.available()
+        # is always False for it), so passing it triggers a venv sync every call and
+        # then the import fails with "No module named 'firecrawl'". Use "firecrawl",
+        # the pyproject extra (firecrawl = ["firecrawl-py==4.17.0"]) whose ANCHORS
+        # entry maps to module "firecrawl". Sibling providers (exa, parallel-web)
+        # already pass their extra names directly.
+        lazy_ensure("firecrawl")
         from firecrawl import Firecrawl as _cls
         _FIRECRAWL_CLS_CACHE = _cls
     return _FIRECRAWL_CLS_CACHE

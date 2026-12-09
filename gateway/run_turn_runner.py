@@ -1455,6 +1455,48 @@ class TurnRunner(_TurnRunnerCore):
         """Status adapter present and this run is still the current generation."""
         return bool(self._ctx._status_adapter) and self._ctx._run_still_current()
 
+    def _lease_wait_reaction_target(self):
+        """(add_reaction, message_id) when a lease wait should answer with a reaction.
+
+        Any adapter that can put a reaction on a message gives the same receipt,
+        so the platform name is irrelevant: the wait repeats every 15s and every
+        status line costs a chat message, while one ⏳ on the user's own message
+        is the same receipt without the noise. Adapters without a reaction
+        primitive (no callable ``_add_reaction``) keep the text rail instead.
+        """
+        ctx = self._ctx
+        adapter = ctx._status_adapter
+        add_reaction = getattr(adapter, "_add_reaction", None)
+        message_id = str(getattr(ctx, "inbound_message_id", "") or "")
+        if not callable(add_reaction) or not message_id:
+            return None, None
+        gate = getattr(adapter, "_reactions_enabled", None)
+        if callable(gate):
+            try:
+                if not gate():
+                    return None, None
+            except Exception:
+                return None, None
+        return add_reaction, message_id
+
+    def _present_lease_wait_reaction(self) -> bool:
+        """One ⏳ on the inbound message for the whole wait; never chat text.
+
+        Returns False when this surface has no reaction receipt — the caller then
+        falls through to the normal status rail so the text is never lost.
+        """
+        if getattr(self, "_lease_wait_reacted", False):
+            return True
+        add_reaction, message_id = self._lease_wait_reaction_target()
+        if add_reaction is None:
+            return False
+        self._lease_wait_reacted = True
+        self._schedule(
+            self._ctx.deliver_visible(lambda: add_reaction(message_id, "⏳")),
+            "lease-wait reaction error",
+        )
+        return True
+
     def _send_status_text(self, text: str, metadata, log_message: str) -> None:
         ctx = self._ctx
         # deliver_visible holds the turn's delivery lock across the send and
@@ -1503,6 +1545,9 @@ class TurnRunner(_TurnRunnerCore):
         from gateway.warning_notifications import is_warning_status, render_notification
         ctx = self._ctx
         if ctx.mute_notification_reply or not self._status_live():
+            return
+        from agent.turn_facade_lease import LEASE_WAIT_STATUS_EVENT
+        if event_type == LEASE_WAIT_STATUS_EVENT and self._present_lease_wait_reaction():
             return
         # Mission-bound chats serve an end-user persona: suppress only the
         # operator-facing fallback notice, before preparation or delivery.

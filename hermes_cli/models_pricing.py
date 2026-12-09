@@ -290,6 +290,20 @@ def _resolve_catalog_provider_config(provider: str) -> tuple[str, str]:
                 entry = cp
                 break
     if not isinstance(entry, dict):
+        try:
+            from hermes_cli import providers
+
+            pdef = providers.get_provider(provider, allow_network=False)
+            if pdef is not None and (pdef.base_url or "").strip():
+                api_key = ""
+                for ev in (getattr(pdef, "api_key_env_vars", ()) or ()):
+                    val = os.getenv(ev, "").strip()
+                    if val:
+                        api_key = val
+                        break
+                return pdef.base_url.strip(), api_key
+        except Exception:
+            pass
         return "", ""
     base_url = str(entry.get("base_url") or entry.get("url") or entry.get("api") or "").strip()
     api_key = str(entry.get("api_key") or "").strip()

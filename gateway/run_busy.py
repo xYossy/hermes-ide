@@ -872,34 +872,50 @@ class GatewayBusySessionMixin:
             return False
 
     async def _maybe_react_discord_busy_redirect(
-        self, event: MessageEvent, adapter: Any, session_key: str,
-    ) -> None:
-        """Best-effort ⏩ on one accepted human Discord redirect.
+        self, event: MessageEvent, adapter: Any, session_key: str, *, emoji: str = "⏩",
+    ) -> bool:
+        """Best-effort reaction receipt on one human Discord message.
 
-        Fires for an accepted human Discord redirect regardless of the
-        busy-ack text switch (HERMES_GATEWAY_BUSY_ACK_ENABLED).
+        Returns True only when the reaction was actually added. Fires for an
+        accepted human Discord redirect regardless of the busy-ack text switch
+        (HERMES_GATEWAY_BUSY_ACK_ENABLED).
         """
         if event.source.platform != Platform.DISCORD or getattr(event.source, "is_bot", False):
-            return
+            return False
         reactions_gate = getattr(adapter, "_reactions_enabled", None)
         if not callable(reactions_gate):
             logger.debug("Discord redirect reaction skipped (missing reactions gate) for %s", session_key)
-            return
+            return False
         try:
             if not reactions_gate():
-                return
+                return False
         except Exception:
             logger.debug("Discord redirect reaction gate failed for %s", session_key, exc_info=True)
-            return
+            return False
         add_reaction = getattr(adapter, "_add_reaction", None)
         raw = getattr(event, "raw_message", None)
         if not callable(add_reaction) or raw is None:
             logger.debug("Discord redirect reaction skipped (missing reaction target) for %s", session_key)
-            return
+            return False
         try:
-            await add_reaction(raw, "⏩")
+            await add_reaction(raw, emoji)
         except Exception as exc:
             logger.debug("Discord redirect reaction failed for %s: %s", session_key, exc)
+            return False
+        return True
+
+    async def _quiet_drain_refusal(self, event: MessageEvent, text: str) -> str:
+        """Answer a drain refusal with a ⏳ reaction instead of chat text on Discord.
+
+        The reaction is the receipt, the text stays as the fallback because a
+        silent refusal is indistinguishable from a lost message.
+        """
+        adapter = self._delivery_adapter_for(event.source)
+        if adapter is not None and await self._maybe_react_discord_busy_redirect(
+            event, adapter, self._session_key_for_source(event.source), emoji="⏳",
+        ):
+            return ""
+        return text
 
     async def _send_busy_ack(
         self, event: MessageEvent, adapter: Any, session_key: str,
@@ -1071,10 +1087,13 @@ class GatewayBusySessionMixin:
             if not adapter:
                 return True
 
+            message = await self._busy_drain_admission(event, session_key)
+            if not message:
+                # Quiet refusal: the ⏳ reaction on the user's message is the receipt.
+                return True
+
             reply_anchor = self._reply_anchor_for_event(event)
             thread_meta = self._thread_metadata_for_source(event.source, reply_anchor)
-            message = self._busy_drain_admission(event, session_key)
-
             await adapter._send_with_retry(
                 chat_id=event.source.chat_id,
                 content=message,

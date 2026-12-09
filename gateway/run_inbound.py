@@ -728,9 +728,10 @@ class GatewayInboundMixin:
                 self, event, _quick_key, require_successor_ready=True,
             ):
                 return None
-            return DeferredReply(
-                f"⏳ Gateway is {self._status_action_gerund()} and is not accepting another turn right now."
-            )
+            return DeferredReply(await self._quiet_drain_refusal(
+                event,
+                f"⏳ Gateway is {self._status_action_gerund()} and is not accepting another turn right now.",
+            ))
         # Subagent protection: an interrupt cascades through ``_active_children`` and aborts
         # in-flight delegate_task work (/stop reached its handler above — still an escape hatch).
         # Compression protection: an interrupt would start a new turn on the pre-rotation parent
@@ -1002,7 +1003,10 @@ class GatewayInboundMixin:
                 require_successor_ready=True,
             ):
                 return True, None, command
-            return True, f"⏳ Gateway is {self._status_action_gerund()} and is not accepting new work right now.", command
+            return True, await self._quiet_drain_refusal(
+                event,
+                f"⏳ Gateway is {self._status_action_gerund()} and is not accepting new work right now.",
+            ), command
 
         # User-defined quick commands (bypass agent loop, no LLM call)
         qcmd = self._hm_quick_commands().get(command) if command else None
@@ -1983,7 +1987,9 @@ class GatewayInboundMixin:
                         self, event, _quick_key, require_successor_ready=True,
                     ):
                         return None
-                    return _drain_notice
+                    return DeferredReply(
+                        await self._quiet_drain_refusal(event, _drain_notice)
+                    )
 
             # Any recognized slash command: dispatch according to its
             # declared busy_policy (dispatch / interrupt_then_dispatch /
@@ -2020,7 +2026,7 @@ class GatewayInboundMixin:
                     # when the busy policy allows it (the photo merge happens
                     # inside it); cap/IO failure gets the honest drain refusal,
                     # same answer text follow-ups get — never a silent loss.
-                    return self._busy_drain_admission(event, _quick_key)
+                    return await self._busy_drain_admission(event, _quick_key)
                 adapter = self._adapter_for_source(source)
                 if adapter:
                     merge_pending_message_event(adapter._pending_messages, _quick_key, event)
@@ -2041,7 +2047,7 @@ class GatewayInboundMixin:
                     # process bounce — same durable admission as every other
                     # busy follow-up. (/stop above stays reachable: it is the
                     # in-flight-work lifecycle the drain itself depends on.)
-                    return self._busy_drain_admission(event, _quick_key)
+                    return await self._busy_drain_admission(event, _quick_key)
                 # Queue the message so it will be picked up after the
                 # agent starts. Internal events (resume wakes, background
                 # completions) ride the FIFO as their own turn — never merged
@@ -2060,7 +2066,7 @@ class GatewayInboundMixin:
                     )
                 return None
             if _drain_refuses:
-                return self._busy_drain_admission(event, _quick_key)
+                return await self._busy_drain_admission(event, _quick_key)
             # Redirect/demotion resolution is shared with the adapter busy
             # handler (_handle_active_session_busy_message): one resolver
             # applies the interrupt->queue demotions (#30170 subagents,
@@ -2253,7 +2259,9 @@ class GatewayInboundMixin:
             # message (user contract, Nov 2026) — the hub hands NEW messages
             # to the successor, and a non-hub platform's user re-sends after
             # the bounce. Slash commands keep the notice too.
-            return _cold_drain_notice
+            return DeferredReply(
+                await self._quiet_drain_refusal(event, _cold_drain_notice)
+            )
 
         plain_handler = self._gateway_plain_command_handlers().get(canonical)
         if plain_handler is not None:

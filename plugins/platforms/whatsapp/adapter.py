@@ -624,6 +624,25 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         except Exception as e:
             return SendResult(success=False, error=str(e))
 
+    def _reactions_enabled(self) -> bool:
+        """Reaction receipts allowed via ``extra.reactions`` (default on), same shape as Discord."""
+        value = self.config.extra.get("reactions", True)
+        return value is not False and str(value).strip().lower() not in {"0", "false", "off", "no"}
+
+    async def _add_reaction(self, message: Any, emoji: str) -> bool:
+        """React to one of our inbound messages (lease-wait receipt lane). Never raises."""
+        if await self._bridge_unavailable():
+            return False
+        message_id = str(message or "").strip()
+        if not message_id:
+            return False
+        try:
+            async with self._bridge_req("post", "react", 10, json={"messageId": message_id, "emoji": emoji}) as resp:
+                return resp.status == 200
+        except Exception:
+            logger.debug("[whatsapp] reaction failed for %s", message_id, exc_info=True)
+            return False
+
     @_needs_bridge
     async def _send_media_to_bridge(self, chat_id: str, file_path: str, media_type: str, caption: Optional[str] = None, file_name: Optional[str] = None) -> SendResult:
         if not os.path.exists(file_path):

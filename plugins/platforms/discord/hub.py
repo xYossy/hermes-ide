@@ -384,6 +384,7 @@ _CONCURRENT_RPC_METHODS = frozenset({"rpc", "sync_rpc", "spawn_gateway", "genera
 _PICKER_CALLBACK_KWARGS = {
     "send_model_picker": "on_model_selected",
     "send_choice_picker": "on_choice_selected",
+    "send_panel_message": "on_button",
 }
 _PROCESSING_REACTION_EMOJI = "👀"
 # One gateway generation may react on many messages; cap matches the spirit of _raw_messages
@@ -673,6 +674,7 @@ class DiscordHubServer:
                 self._adapters[key] = adapter
                 self._adapter_tokens[key] = config.token
                 self._install_clear_reaction_bridge(adapter)
+                self._install_panel_bridge(adapter, key)
             except BaseException:
                 profiles = self._adapter_profiles.get(key)
                 if profiles is not None:
@@ -779,6 +781,51 @@ class DiscordHubServer:
                 except Exception:
                     logger.debug("discord-tps presence update failed", exc_info=True)
             await asyncio.sleep(interval)
+
+    def _install_panel_bridge(self, adapter: Any, token_key: Any = None) -> None:
+        if getattr(adapter, "_panel_bridge_installed", False):
+            return
+        adapter._panel_bridge_installed = True
+        if token_key is None:
+            # resolve from the attach key recorded in the adapter map
+            for k, v in getattr(self, "_adapters", {}).items():
+                if v is adapter:
+                    token_key = k
+                    break
+        if token_key is None:
+            token_key = getattr(adapter, "_token_key", None) or getattr(adapter, "token_key", None)
+        token_key = str(token_key or "")
+        # generation resolved via the router for this attach key
+        def _target_generation():
+            try:
+                return self._router_for(token_key).current_generation
+            except Exception:
+                return None
+        try:
+            from . import hub_bridge  # type: ignore
+        except Exception:
+            try:
+                from plugins.platforms.discord import hub_bridge  # type: ignore
+            except Exception as exc:
+                logger.warning("panel bridge import failed: %s", exc)
+                return
+        async def invoke(channel_id: str, user_id: str, custom_id: str) -> dict:
+            gen = _target_generation()
+            if not gen:
+                return {"kind": "message", "content": "No gateway attached."}
+            try:
+                return await self._request_generation_control(
+                    gen, "invoke_button_callback",
+                    {"button_id": custom_id, "args": [channel_id, user_id, custom_id]},
+                    timeout=120,
+                )
+            except Exception as exc:
+                logger.warning("panel invoke failed: %s", exc)
+                return {"kind": "message", "content": f"Error: {exc}"}
+        try:
+            hub_bridge.install(adapter, invoke)
+        except Exception as exc:
+            logger.warning("panel bridge install failed: %s", exc)
 
     def _make_inbound_handler(self, adapter: Any, token_key: str):
         async def _deliver(event: Any) -> None:

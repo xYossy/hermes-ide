@@ -332,3 +332,15 @@ class TestToolProgressDefaults:
         assert resolve_display_setting({}, "whatsapp_cloud", "tool_progress") == "off"
         assert resolve_display_setting({}, "webhook", "tool_progress") == "off"
         assert resolve_display_setting({}, "matrix", "tool_progress") == "new"
+
+
+def test_progress_rows_never_carry_model_control_tokens():
+    """A model that emits tool-call framing as text must not paint it into the progress box."""
+    from gateway.display_config import format_progress_group
+
+    bar = "\uff5c"
+    row = f"\U0001f4ac </{bar}DSML{bar} parameter>\n</{bar}DSML{bar} invoke>\n</{bar}DSML{bar} calls>"
+    rendered = format_progress_group([row])
+    assert bar not in rendered
+    assert "DSML" not in rendered
+    assert "\U0001f4ac" in rendered

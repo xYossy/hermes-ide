@@ -318,6 +318,7 @@ class DiscordHubClientAdapter(HubOverlapClientMixin, BasePlatformAdapter):
         self._overlap_successor_ready = False
         self._session_versions: Dict[str, int] = {}
         self._picker_callbacks: Dict[str, Any] = {}
+        self._button_callbacks: Dict[str, Any] = {}
 
     def format_message(self, content: str) -> str:
         from gateway.platforms.helpers import convert_table_to_bullets
@@ -528,6 +529,7 @@ class DiscordHubClientAdapter(HubOverlapClientMixin, BasePlatformAdapter):
             self._running = False
             self._overlap_successor_ready = False
             self._picker_callbacks.clear()
+            self._button_callbacks.clear()
             if unexpected:
                 self._set_fatal_error(
                     "discord_hub_disconnected", "Discord hub connection closed", retryable=True)
@@ -597,6 +599,14 @@ class DiscordHubClientAdapter(HubOverlapClientMixin, BasePlatformAdapter):
                 callback = self._picker_callbacks.pop(picker_id, None)
                 if not callable(callback):
                     raise RuntimeError("Discord picker is no longer available")
+                result = callback(*(params.get("args") or []))
+                if inspect.isawaitable(result):
+                    result = await result
+            elif method == "invoke_button_callback":
+                button_id = str(params.get("button_id") or "")
+                callback = self._button_callbacks.get(button_id)
+                if not callable(callback):
+                    raise RuntimeError("Discord button is no longer available")
                 result = callback(*(params.get("args") or []))
                 if inspect.isawaitable(result):
                     result = await result
@@ -778,6 +788,28 @@ class DiscordHubClientAdapter(HubOverlapClientMixin, BasePlatformAdapter):
         return await self._send_picker(
             "send_choice_picker", "on_choice_selected", on_choice_selected,
             chat_id, title, choices, session_key, metadata=metadata)
+
+    async def send_panel_message(self, chat_id: str, content: str, embed_fields: Any = None,
+                                 button_label: str = "Model wechseln",
+                                 button_custom_id: str = "panel:open",
+                                 on_button: Any = None,
+                                 metadata: Optional[Dict[str, Any]] = None) -> SendResult:
+        button_id = str(uuid.uuid4().hex) if on_button is not None else ""
+        if on_button is not None:
+            self._button_callbacks[button_id] = on_button
+        try:
+            result = self._send_result(await self._rpc(
+                "send_panel_message", chat_id, content, embed_fields,
+                button_label=button_label, button_custom_id=button_custom_id,
+                on_button={"picker_id": button_id} if button_id else None,
+                metadata=metadata))
+        except Exception:
+            if button_id:
+                self._button_callbacks.pop(button_id, None)
+            raise
+        if not result.success and button_id:
+            self._button_callbacks.pop(button_id, None)
+        return result
 
     def create_vault_save_login_binding(
         self,

@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime as dt
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -50,6 +51,7 @@ def _ensure_discord_mock():
 _ensure_discord_mock()
 
 import discord  # noqa: E402
+import plugins.platforms.discord.adapter as discord_adapter  # noqa: E402
 from plugins.platforms.discord.adapter import (  # noqa: E402
     DiscordAdapter,
     _apply_yaml_config,
@@ -495,6 +497,147 @@ async def test_iter_candidates_skips_obfuscated_channel_on_explicit_ids(adapter,
     got = [msg.id async for msg in adapter._iter_missed_message_backfill_candidates({"1", "2"})]
 
     assert got == [11]
+
+
+@pytest.mark.asyncio
+async def test_iter_candidates_never_looks_back_past_last_completed_scan(adapter):
+    """A finished scan already covered everything before its own completion, so a later
+    reconnect must start there instead of reopening the full window and resurrecting
+    messages nobody answers. Messages arriving while the bot was down stay inside the frame."""
+    class RecordingChannel(FakeChannel):
+        seen_after = None
+
+        def history(self, **kwargs):
+            self.seen_after = kwargs["after"]
+            return super().history(**kwargs)
+
+    channel = RecordingChannel(channel_id=123, history_messages=[make_message(message_id=7)])
+    adapter._client.get_channel = lambda _channel_id: channel
+    last_scan = datetime.now(timezone.utc) - dt.timedelta(minutes=10)
+
+    def seed_completed_scan(conn):
+        conn.execute(
+            "INSERT INTO discord_recovery_scans "
+            "(scan_id, started_at, completed_at, status, channels, window_seconds, limit_count) "
+            "VALUES ('done-scan', ?, ?, 'success', '[]', 21600, 100)",
+            (last_scan.isoformat(), last_scan.isoformat()),
+        )
+
+    adapter._with_discord_recovery_db(seed_completed_scan)
+
+    got = [msg.id async for msg in adapter._iter_missed_message_backfill_candidates({"123"})]
+
+    assert got == [7]
+    assert channel.seen_after == last_scan
+    assert channel.seen_after > datetime.now(timezone.utc) - dt.timedelta(
+        seconds=adapter._missed_message_backfill_window_seconds()
+    )
+
+
+@pytest.mark.asyncio
+async def test_iter_candidates_never_looks_back_past_process_boot(adapter, monkeypatch):
+    """A restart must not resurrect long-past messages: the window alone can reach hours back,
+    but this process cannot have missed anything from before it booted (minus the grace)."""
+    class RecordingChannel(FakeChannel):
+        seen_after = None
+
+        def history(self, **kwargs):
+            self.seen_after = kwargs["after"]
+            return super().history(**kwargs)
+
+    channel = RecordingChannel(channel_id=123, history_messages=[make_message(message_id=8)])
+    adapter._client.get_channel = lambda _channel_id: channel
+    monkeypatch.setenv("DISCORD_MISSED_MESSAGE_BACKFILL_WINDOW_SECONDS", "21600")
+    boot_ts = datetime.now(timezone.utc) - dt.timedelta(minutes=30)
+    monkeypatch.setattr(discord_adapter, "_PROCESS_BOOT_TS", boot_ts)
+
+    got = [msg.id async for msg in adapter._iter_missed_message_backfill_candidates({"123"})]
+
+    assert got == [8]
+    assert channel.seen_after == boot_ts - dt.timedelta(seconds=600)
+    assert channel.seen_after > datetime.now(timezone.utc) - dt.timedelta(hours=1)
+
+
+def test_runtime_status_write_preserves_predecessor_heartbeat(adapter, tmp_path):
+    """The successor must keep the dead gateway's last heartbeat before writing its own, and a
+    later write by the same process must not clobber that preserved record."""
+    from gateway import status as gateway_status
+
+    heartbeat = datetime.now(timezone.utc) - dt.timedelta(minutes=3)
+    (tmp_path / "gateway_state.json").write_text(
+        json.dumps({
+            "kind": "hermes-gateway",
+            "pid": os.getpid() + 1,
+            "gateway_state": "running",
+            "updated_at": heartbeat.isoformat(),
+        }),
+        encoding="utf-8",
+    )
+
+    gateway_status.write_runtime_status(gateway_state="running")
+    gateway_status.write_runtime_status(active_agents=0)
+
+    preserved = json.loads((tmp_path / "gateway_state.prev.json").read_text(encoding="utf-8"))
+    live = json.loads((tmp_path / "gateway_state.json").read_text(encoding="utf-8"))
+    assert preserved["updated_at"] == heartbeat.isoformat()
+    assert preserved["pid"] != live["pid"]
+    assert live["updated_at"] != heartbeat.isoformat()
+
+
+@pytest.mark.asyncio
+async def test_iter_candidates_measures_outage_from_previous_heartbeat(adapter, monkeypatch, tmp_path):
+    """The predecessor's preserved heartbeat pins the outage: the floor is its ``updated_at``
+    minus 10s, even though the window and the 600s boot grace both reach further back."""
+    class RecordingChannel(FakeChannel):
+        seen_after = None
+
+        def history(self, **kwargs):
+            self.seen_after = kwargs["after"]
+            return super().history(**kwargs)
+
+    channel = RecordingChannel(channel_id=123, history_messages=[make_message(message_id=9)])
+    adapter._client.get_channel = lambda _channel_id: channel
+    monkeypatch.setenv("DISCORD_MISSED_MESSAGE_BACKFILL_WINDOW_SECONDS", "21600")
+    boot_ts = datetime.now(timezone.utc) - dt.timedelta(minutes=30)
+    monkeypatch.setattr(discord_adapter, "_PROCESS_BOOT_TS", boot_ts)
+    last_alive = datetime.now(timezone.utc) - dt.timedelta(minutes=2)
+    (tmp_path / "gateway_state.prev.json").write_text(
+        json.dumps({
+            "pid": 4242,
+            "gateway_state": "running",
+            "updated_at": last_alive.isoformat(),
+        }),
+        encoding="utf-8",
+    )
+
+    got = [msg.id async for msg in adapter._iter_missed_message_backfill_candidates({"123"})]
+
+    assert got == [9]
+    assert channel.seen_after == last_alive - dt.timedelta(seconds=10)
+    assert channel.seen_after > boot_ts - dt.timedelta(seconds=600)
+
+
+@pytest.mark.asyncio
+async def test_iter_candidates_falls_back_to_boot_floor_without_previous_heartbeat(adapter, monkeypatch):
+    """A first start has no preserved heartbeat, so the boot grace is still the floor."""
+    class RecordingChannel(FakeChannel):
+        seen_after = None
+
+        def history(self, **kwargs):
+            self.seen_after = kwargs["after"]
+            return super().history(**kwargs)
+
+    channel = RecordingChannel(channel_id=123, history_messages=[make_message(message_id=10)])
+    adapter._client.get_channel = lambda _channel_id: channel
+    monkeypatch.setenv("DISCORD_MISSED_MESSAGE_BACKFILL_WINDOW_SECONDS", "21600")
+    boot_ts = datetime.now(timezone.utc) - dt.timedelta(minutes=30)
+    monkeypatch.setattr(discord_adapter, "_PROCESS_BOOT_TS", boot_ts)
+    assert adapter._previous_gateway_last_alive() is None
+
+    got = [msg.id async for msg in adapter._iter_missed_message_backfill_candidates({"123"})]
+
+    assert got == [10]
+    assert channel.seen_after == boot_ts - dt.timedelta(seconds=600)
 
 
 def test_success_outcome_completes_row_without_reply_anchor(adapter):

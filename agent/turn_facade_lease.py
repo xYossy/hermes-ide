@@ -23,6 +23,20 @@ _REASON_LEASE_LOST = "session turn lease lost"
 LEASE_TTL_SECONDS = 300.0
 LEASE_WAIT_SECONDS = 1800.0
 
+# Status kind for a turn waiting on another process's session lease. The kind lets the gateway
+# swap the repeating chat text for one quiet receipt (a ⏳ reaction on the user's own message on
+# Discord); every other surface keeps the text on the normal status rail.
+LEASE_WAIT_STATUS_EVENT = "lease_wait"
+
+
+def emit_lease_wait_status(agent: Any, message: str) -> None:
+    """Emit a lease-wait line on the dedicated status kind (plain status when unavailable)."""
+    emit_kind = getattr(agent, "_emit_status_kind", None)
+    if callable(emit_kind):
+        emit_kind(LEASE_WAIT_STATUS_EVENT, message, origin="_on_wait")
+    else:
+        agent._emit_status(message)
+
 
 class DurableTurnLease:
     """An admitted session turn lease plus the periodic timers that keep it alive and watch the turn.
@@ -267,7 +281,8 @@ def admit_durable_turn_lease(
     def _on_wait(elapsed: float) -> None:
         nonlocal waited
         waited = True
-        agent._emit_status(
+        emit_lease_wait_status(
+            agent,
             "⏳ Another Hermes process is using this session; "
             "waiting for it to finish before starting your turn..."
             if elapsed < 1.0 else
@@ -288,7 +303,7 @@ def admit_durable_turn_lease(
     agent._active_session_turn_lease_ttl_seconds = LEASE_TTL_SECONDS
     try:
         if waited:
-            agent._emit_status("Session is free; loading the latest transcript...")
+            emit_lease_wait_status(agent, "Session is free; loading the latest transcript...")
             # The holder may have compressed/rotated the session while we waited: reload only
             # AFTER admission; an immediate acquisition skips this (needless prompt-cache miss).
             latest_session_id = db.resolve_resume_session_id(session_id)

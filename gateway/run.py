@@ -6647,7 +6647,7 @@ class GatewayRunner(
         return "restarting" if self._restart_requested else "shutting down"
 
 
-    def _busy_drain_admission(
+    async def _busy_drain_admission(
         self, event: MessageEvent, session_key: str
     ) -> str:
         """One answer for any busy follow-up that lands while ``_draining``.
@@ -6662,10 +6662,11 @@ class GatewayRunner(
         non-hub platform's user re-sends after the bounce. Parking in the
         in-memory FIFO would promise a queue the process bounce destroys.
         """
-        return DeferredReply(
+        return DeferredReply(await self._quiet_drain_refusal(
+            event,
             f"⏳ Gateway is {self._status_action_gerund()} and is not "
-            f"accepting another turn right now."
-        )
+            f"accepting another turn right now.",
+        ))
 
     # -------- /queue FIFO helpers --------------------------------------
     # /queue must produce one full agent turn per invocation, in FIFO

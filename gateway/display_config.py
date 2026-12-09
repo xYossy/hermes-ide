@@ -282,6 +282,8 @@ def format_progress_group(lines: list) -> str:
     chunk_oversized_progress_row handles single plain rows only, so a large
     segmented group reaches the native adapter and is split there.
     """
+    from gateway.response_filters import strip_model_control_tokens
+    lines = [strip_model_control_tokens(str(line)) for line in lines]
     if not any(_row_contains_fence(line) for line in lines):
         body = "\n".join(str(line) for line in lines)
         return f"```\n{_neuter_box_fences(body)}\n```"

@@ -70,7 +70,7 @@ def _run_external(spec, task, workdir, model, timeout_seconds, context):
     }
     if spec["harness"] == "claude" and spec.get("tools_allowlist"):
         args["allowed_tools"] = ",".join(spec["tools_allowlist"])
-    if spec["harness"] == "claude":
+    if spec["harness"] in ("claude", "opencode"):
         soul_file = context.get("_claude_soul_file") if isinstance(context, dict) else None
         if soul_file:
             args["system_prompt_file"] = soul_file
@@ -100,6 +100,7 @@ def _run_subagent(spec, task, workdir, model, _timeout_seconds, context):
 _RUNNERS = {
     "omp": _run_omp,
     "claude": _run_external,
+    "opencode": _run_external,
     "subagent": _run_subagent,
 }
 
@@ -227,7 +228,7 @@ def delegate_lane(
     except (OSError, ValueError) as exc:
         return _format_result(spec, {"success": False, "error": str(exc)}, "none", [])
     claude_soul_file = None
-    if spec["harness"] == "claude" and soul_material:
+    if spec["harness"] in ("claude", "opencode") and soul_material:
         handle, soul_path = tempfile.mkstemp(prefix="hermes-claude-soul-", suffix=".md")
         with os.fdopen(handle, "w", encoding="utf-8") as fh:
             fh.write(soul_material)

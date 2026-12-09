@@ -3302,6 +3302,10 @@ class BasePlatformAdapter(ABC):
             self, chat_id: str, content: str, *, reply_to: Optional[str], metadata: Any) -> "SendResult":
         """Last-resort send after a non-transient failure; platforms whose markup is not the
         likely culprit override it (Photon drops rich links instead of adding the banner)."""
+        from gateway.response_filters import strip_model_control_tokens
+        content = strip_model_control_tokens(content)
+        if not (content or "").strip():
+            return SendResult(success=True)
         return await self.send(
             chat_id=chat_id, content=self.warning_text(
                 f"(Response formatting failed, plain text:)\n\n{content[:3500]}", content[:3500],
@@ -3675,6 +3679,12 @@ class BasePlatformAdapter(ABC):
         (an ephemeral delete must go to the same transport)."""
         text_content = strip_model_control_tokens(text_content)
         delivery_adapter = self._final_delivery_adapter(event.source)
+        if not (text_content or "").strip():
+            # The whole reply was model special-token markup. Sending an empty payload only
+            # triggers the plain-text fallback banner, so stay silent instead.
+            logger.info("[%s] Final response was empty after control-token removal; nothing sent to %s",
+                        delivery_adapter.name, event.source.chat_id)
+            return SendResult(success=True), delivery_adapter
         logger.info("[%s] Sending response (%d chars) to %s", delivery_adapter.name,
                     len(text_content), event.source.chat_id)
         obligation_id = await self._record_delivery_obligation(

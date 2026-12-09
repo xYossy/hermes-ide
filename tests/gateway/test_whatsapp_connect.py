@@ -477,3 +477,78 @@ class TestNoCredsPreflight:
         assert result is False
         assert adapter._fatal_error_code == "whatsapp_not_paired"
         adapter._acquire_platform_lock.assert_not_called()
+
+
+class _RespCM:
+    def __init__(self, status):
+        self.status = status
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *exc):
+        return False
+
+
+def test_whatsapp_add_reaction_payload():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    adapter = _make_adapter()
+    adapter.config.extra = {"reactions": True}
+    adapter._running = True
+    adapter._http_session = MagicMock()
+
+    captured = {}
+
+    def bridge_req(method, path, timeout, **kwargs):
+        captured["method"] = method
+        captured["path"] = path
+        captured["timeout"] = timeout
+        captured["kwargs"] = kwargs
+        return _RespCM(200)
+
+    adapter._bridge_unavailable = AsyncMock(return_value=None)
+    adapter._bridge_req = bridge_req
+
+    async def run():
+        ok = await adapter._add_reaction("msg-42", "⏳")
+        assert ok is True
+    asyncio.run(run())
+
+    assert captured["method"] == "post"
+    assert captured["path"] == "react"
+    assert captured["kwargs"]["json"] == {"messageId": "msg-42", "emoji": "⏳"}
+
+
+def test_whatsapp_add_reaction_failure_returns_false():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    adapter = _make_adapter()
+    adapter.config.extra = {"reactions": True}
+    adapter._running = True
+    adapter._http_session = MagicMock()
+
+    class _BadCM:
+        async def __aenter__(self):
+            raise RuntimeError("boom")
+        async def __aexit__(self, *exc):
+            return False
+
+    adapter._bridge_unavailable = AsyncMock(return_value=None)
+    adapter._bridge_req = lambda *a, **k: _BadCM()
+
+    async def run():
+        ok = await adapter._add_reaction("msg-42", "⏳")
+        assert ok is False
+    asyncio.run(run())
+
+    # 500 case
+    adapter2 = _make_adapter()
+    adapter2.config.extra = {"reactions": True}
+    adapter2._running = True
+    adapter2._http_session = MagicMock()
+    adapter2._bridge_unavailable = AsyncMock(return_value=None)
+    adapter2._bridge_req = lambda *a, **k: _RespCM(500)
+
+    async def run2():
+        ok = await adapter2._add_reaction("msg-42", "⏳")
+        assert ok is False
+    asyncio.run(run2())

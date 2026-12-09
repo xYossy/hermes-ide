@@ -14,7 +14,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from hermes_constants import get_hermes_home
 from tools.delegate_tool_config import _cfg
 
-HARNESSES = frozenset({"omp", "claude", "subagent"})
+HARNESSES = frozenset({"omp", "claude", "opencode", "subagent"})
 RECEIPT_FIELDS = ["lane", "harness", "model", "reviewer", "verdict"]
 LANE_NAMES = ["ui_dev", "client_dev", "backend_dev", "reverse_engineer"]
 LANE_TOOL_NAMES = [f"delegate_{name}" for name in LANE_NAMES]
@@ -152,8 +152,15 @@ def _claude_reachable(_omp_config: Optional[Mapping[str, Any]] = None) -> bool:
     return resolve_claude_binary() is not None
 
 
+def _opencode_reachable(_omp_config: Optional[Mapping[str, Any]] = None) -> bool:
+    from tools.opencode_agent_tool import check_opencode_requirements
+
+    return check_opencode_requirements()
+
+
 _HARNESS_PROBES = {
     "omp": _omp_reachable, "claude": _claude_reachable,
+    "opencode": _opencode_reachable,
 }
 
 

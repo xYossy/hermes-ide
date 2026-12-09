@@ -59,3 +59,30 @@ def test_plain_text_and_ascii_markup_are_untouched():
 
 def test_ascii_control_token_is_stripped():
     assert strip_model_control_tokens("answer<|im_end|>") == "answer"
+
+
+def test_markup_only_final_sends_nothing():
+    """A reply made only of model control tokens must produce no message and no fallback banner."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from gateway.platforms.base import BasePlatformAdapter
+
+    class _Adapter:
+        name = "discord"
+
+        async def send(self, **kwargs):
+            raise AssertionError("nothing should be sent for a markup-only final")
+
+    class _Host:
+        def _final_delivery_adapter(self, source):
+            return _Adapter()
+
+    bar = "\uff5c"
+    text = f"</{bar}DSML{bar} parameter>\n</{bar}DSML{bar} invoke>\n</{bar}DSML{bar} calls>"
+    event = SimpleNamespace(source=SimpleNamespace(chat_id="1", platform="discord"))
+    result, adapter = asyncio.run(
+        BasePlatformAdapter.send_final_ledgered(_Host(), event, "k", text, {}, reply_to=None))
+    assert result.success is True
+    assert result.message_id is None
+    assert adapter.name == "discord"

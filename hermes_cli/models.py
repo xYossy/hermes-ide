@@ -1610,7 +1610,55 @@ def cached_provider_model_ids(
     return []
 
 
-def clear_provider_models_cache(provider: Optional[str] = None) -> None:
+def _clear_openrouter_catalog_cache() -> None:
+    """Drop the curated OpenRouter catalog (in-memory + on-disk) so the next picker open
+    re-fetches the live /models listing instead of serving a stale curated snapshot."""
+    global _openrouter_catalog_cache, _openrouter_reasoning_caps_cache, _ai_gateway_catalog_cache
+    try:
+        from hermes_cli.models_profile_cache import profile_slot_set
+        profile_slot_set(sys.modules[__name__], "_openrouter_catalog_cache", None)
+    except Exception:
+        _openrouter_catalog_cache = None
+    _openrouter_catalog_cache = None
+    _openrouter_reasoning_caps_cache = None
+    _ai_gateway_catalog_cache = None
+    try:
+        path = _openrouter_catalog_disk_path()
+        if path.exists():
+            path.unlink()
+    except Exception:
+        pass
+
+
+def _clear_aux_model_caches(provider = None) -> None:
+    """Drop secondary in-memory model catalogs that the provider-model cache does not cover."""
+    global _github_model_catalog_cache, _github_model_catalog_cache_key, _github_model_catalog_cache_time
+    global _copilot_context_cache, _copilot_context_cache_time, _copilot_context_cache_key
+    try:
+        normalized = _normalized_cache_slug(provider) if provider else None
+    except Exception:
+        normalized = None
+    if provider is None or normalized in ("github-copilot", "copilot", "copilot-acp"):
+        _github_model_catalog_cache = None
+        _github_model_catalog_cache_key = None
+        _github_model_catalog_cache_time = 0.0
+        _copilot_context_cache = {}
+        _copilot_context_cache_time = 0.0
+        _copilot_context_cache_key = None
+    if provider is None or normalized in ("deepinfra",):
+        try:
+            _deepinfra_catalog_cache.clear()
+            _deepinfra_catalog_neg_cache.clear()
+        except Exception:
+            pass
+    if provider is None:
+        try:
+            _probe_neg_cache.clear()
+        except Exception:
+            pass
+
+
+def clear_provider_models_cache(provider = None) -> None:
     """Drop one provider's cache entry, or wipe the whole cache (``provider=None``). Used by
     ``/model --refresh`` and ``hermes model --refresh``."""
     try:
@@ -1624,13 +1672,21 @@ def clear_provider_models_cache(provider: Optional[str] = None) -> None:
         # a stale signed-out probe past an explicit refresh.
         global _copilot_acp_session_memo
         _copilot_acp_session_memo = None
+        normalized = _normalized_cache_slug(provider) if provider else None
+        _clear_aux_model_caches(provider)
+        if provider is None or normalized == "openrouter":
+            _clear_openrouter_catalog_cache()
         if provider is None:
             path = _provider_models_cache_path()
             if path.exists():
                 path.unlink()
+            try:
+                from agent.models_dev import clear_models_dev_cache
+                clear_models_dev_cache()
+            except Exception:
+                pass
             return
         cache = _load_provider_models_cache()
-        normalized = _normalized_cache_slug(provider)
         if normalized in cache:
             del cache[normalized]
             _save_provider_models_cache(cache)

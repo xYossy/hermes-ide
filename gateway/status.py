@@ -30,6 +30,8 @@ _RUNTIME_STATUS_FILE = "gateway_state.json"
 _LOCKS_DIRNAME = "gateway-locks"
 _UNSET = object()
 _GATEWAY_LOCK_FILENAME = "gateway.lock"
+# The predecessor gateway's final heartbeat, kept so a successor can measure the outage window.
+PREVIOUS_RUNTIME_STATUS_FILE = "gateway_state.prev.json"
 _gateway_lock_handle = None
 _GATEWAY_RUNNING_PID_CACHE_TTL_SECONDS = 1.0
 _gateway_running_pid_cache_lock = threading.Lock()
@@ -497,6 +499,23 @@ def _write_json_file(path: Path, payload: dict[str, Any]) -> None:
     atomic_json_write(path, payload, indent=None, separators=(",", ":"))
 
 
+def _preserve_previous_runtime_status(
+    path: Path, previous: Optional[dict[str, Any]], current_pid: Any,
+) -> None:
+    """Keep the predecessor gateway's heartbeat beside the live state file before overwriting it.
+
+    The Discord missed-message backfill measures the outage from the last ``updated_at`` of the
+    gateway that died; the successor's own write erases that value. Best-effort: a failure here
+    must never block the status write or startup.
+    """
+    if not isinstance(previous, dict) or _pid_from_record(previous) == current_pid:
+        return
+    try:
+        _write_json_file(path.with_name(PREVIOUS_RUNTIME_STATUS_FILE), previous)
+    except Exception as exc:  # noqa: BLE001 - diagnostics only, the live write must proceed
+        logger.debug("Could not preserve previous gateway state: %s", exc)
+
+
 def _unlink_quietly(path: Path) -> None:
     with contextlib.suppress(OSError):
         path.unlink(missing_ok=True)
@@ -841,6 +860,7 @@ def write_runtime_status(
         platform_payload.update(updated_at=_utc_now_iso(), writer_pid=current_record["pid"],
                                 writer_start_time=current_record["start_time"])
         payload["platforms"][platform] = platform_payload
+    _preserve_previous_runtime_status(path, previous_payload, current_record["pid"])
     _write_json_file(path, payload)
     with contextlib.suppress(Exception):
         from agent.monitoring.gateway_health import emit_runtime_status_transition

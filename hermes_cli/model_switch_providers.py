@@ -1220,14 +1220,15 @@ def list_picker_providers(
         current_provider=current_provider, current_base_url=current_base_url,
         user_providers=user_providers, custom_providers=custom_providers, max_models=max_models,
         current_model=current_model, for_picker=True, excluded_providers=excluded_providers)
-    if include_moa:
+    excluded_lower = {str(p).strip().lower() for p in (excluded_providers or []) if p}
+    if include_moa and "moa" not in excluded_lower:
         providers = _prepend_moa_picker_provider(providers, current_provider=current_provider)
 
     filtered: List[dict] = []
     for p in providers:
         if str(p.get("slug", "")).lower() == "openrouter":
             try:
-                live_ids = [mid for mid, _ in fetch_openrouter_models()]
+                live_ids = [mid for mid, _ in fetch_openrouter_models(force_refresh=True)]
             except Exception:
                 live_ids = list(p.get("models", []))
             p = dict(p)
