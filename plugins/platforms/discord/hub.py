@@ -357,14 +357,21 @@ def default_socket_path() -> Path:
     — hashed on the hermes root, so every profile and generation still
     converges on the one shared endpoint, and the hub's 0o700 parent-dir
     chmod lands on a directory this installation owns, never the shared
-    temp root.
+    temp root. Hermes points TMPDIR at ``<root>/cache/scratch``, so a deep
+    root makes the temp-dir candidate just as long; in that case the hashed
+    directory anchors at the literal ``/tmp`` instead (same pattern as
+    ``gateway.control_socket._fallback_socket_path``).
     """
     root = get_default_hermes_root()
     candidate = root / "gateway" / "discord-hub.sock"
     if len(str(candidate).encode("utf-8")) <= _MAX_UNIX_SOCKET_PATH:
         return candidate
     digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / f"hermes-discord-hub-{digest}" / "discord-hub.sock"
+    candidates = [
+        Path(tempfile.gettempdir()) / f"hermes-discord-hub-{digest}" / "discord-hub.sock",
+        Path("/tmp") / f"hermes-discord-hub-{digest}" / "discord-hub.sock",  # no-tmp: ok — AF_UNIX 104-byte path limit needs the short /tmp candidate
+    ]
+    return next((c for c in candidates if len(str(c).encode("utf-8")) <= _MAX_UNIX_SOCKET_PATH), candidates[0])
 
 
 def _token_key(token: str) -> str:
@@ -553,6 +560,23 @@ class DiscordHubServer:
             # token, so detached cleanup cannot unlink that replacement's lock later.
             adapter._release_platform_lock()
 
+    @staticmethod
+    def _pin_gate_state(adapter: Any, gate_credential: Optional[str],
+                        gate_env: Optional[Dict[str, Any]]) -> None:
+        # The attaching gateway resolved the judge credential and gate env under ITS
+        # profile's scope; pin them hub-side so gate reads never fall back to this
+        # hub process's (unscoped, possibly default-profile) env. "" pins "no key" —
+        # fail closed. Only known gate keys with string values cross; missing keys
+        # stay unset so gate readers fall through to config.extra. A legacy attach
+        # without gate_env leaves any existing pin untouched.
+        adapter._hub_gate_credential = str(gate_credential or "")
+        if gate_env is not None:
+            from plugins.platforms.discord.adapter import _GATE_ENV_KEYS
+            adapter._hub_gate_env = {
+                key: gate_env[key] for key in _GATE_ENV_KEYS
+                if isinstance(gate_env.get(key), str)
+            }
+
     async def _attach_adapter(self, generation_id: str, config_data: Dict[str, Any], profile: str,
                               profile_routes: Optional[list] = None,
                               gate_credential: Optional[str] = None,
@@ -602,16 +626,31 @@ class DiscordHubServer:
                 may_adopt = current_profile == incoming_profile or (
                     current_profile == "default" and incoming_profile != "default"
                 )
+                if may_adopt:
+                    # A same-profile gateway restart re-attaches with its CURRENT
+                    # config: refresh everything derived from it so config.yaml
+                    # changes apply without a hub restart. The websocket and the
+                    # adapter identity stay; the token key IS the identity, so the
+                    # incoming config cannot pin a different token onto the live
+                    # client. Method guards keep pre-refresh adapters attachable.
+                    adapter.config = config
+                    self._pin_gate_state(adapter, gate_credential, gate_env)
+                    for method in ("_snapshot_gate_env", "_capture_response_gate_credential",
+                                   "_response_gate_init"):
+                        if callable(getattr(adapter, method, None)):
+                            getattr(adapter, method)()
+                    if callable(getattr(adapter, "_get_allowed_users", None)):
+                        adapter._allowed_user_ids = adapter._get_allowed_users()
+                    if callable(getattr(adapter, "_get_allowed_roles", None)):
+                        adapter._allowed_role_ids = adapter._get_allowed_roles()
                 if reaction_gate_reload is not None and may_adopt:
                     next_scope = dict(reaction_gate_reload)
                     next_scope["profile_name"] = incoming_profile
                     if not str(next_scope.get("config_path") or "").strip():
                         raise ValueError("Discord hub reaction-gate reload scope requires config_path")
                     # Keep the shared Discord transport, but atomically replace the
-                    # watcher owner and its pinned judge credential. The new watcher's
-                    # boot reconciliation applies the new profile's current file.
-                    adapter._hub_gate_credential = str(gate_credential or "")
-                    adapter._capture_response_gate_credential()
+                    # watcher owner (its judge credential was re-pinned above). The
+                    # new watcher's boot reconciliation applies the profile's file.
                     adapter._hub_reaction_gate_reload_scope = next_scope
                     adapter._reaction_gate_start_reload_watcher()
                 if hermes_home is not None:
@@ -633,23 +672,7 @@ class DiscordHubServer:
                 return
             adapter = DiscordAdapter(config)
             adapter._owner_profile = None
-            # The attaching gateway resolved the owning profile's judge credential under
-            # that profile's secret scope; pin it before connect() so the hub-side
-            # adapter never falls back to this hub process's (unscoped, possibly
-            # default-profile) env. "" pins "no key" — fail closed, not env fallback.
-            adapter._hub_gate_credential = str(gate_credential or "")
-            if gate_env is not None:
-                # The attaching gateway snapshot the gate env vars under ITS profile's
-                # runtime scope (hub_client connect()); pin them before connect() so the
-                # hub-side adapter's gate snapshot never falls back to this hub process's
-                # (unscoped, possibly default-profile) env. Only known gate keys with
-                # string values cross the wire; anything else is dropped, and missing
-                # keys stay unset so gate readers fall through to config.extra.
-                from plugins.platforms.discord.adapter import _GATE_ENV_KEYS
-                adapter._hub_gate_env = {
-                    key: gate_env[key] for key in _GATE_ENV_KEYS
-                    if isinstance(gate_env.get(key), str)
-                }
+            self._pin_gate_state(adapter, gate_credential, gate_env)
             if reaction_gate_reload is not None:
                 # The owning gateway captured these under its profile scope. Once
                 # supplied, never substitute the hub process's default-profile home.

@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import tools.opencode_agent_tool as oc
@@ -14,6 +16,16 @@ from tools.opencode_agent_tool import (
     normalize_opencode_model,
     resolve_opencode_binary,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_default_model(tmp_path, monkeypatch):
+    """The default model comes from env plus a host state file; both leak into
+
+    a bare ``normalize_opencode_model("")``. Pin the fallback so the test asserts
+    the code path, not this machine's free-model state."""
+    monkeypatch.delenv("OPENCODE_DELEGATE_MODEL", raising=False)
+    monkeypatch.setattr(oc, "STATE_FILE", tmp_path / "no-state.json")
 
 
 def _event(typ, **part_kw):

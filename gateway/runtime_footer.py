@@ -26,7 +26,6 @@ _PHASE_ORDER: tuple[str, ...] = ("mem", "setup", "compress", "save")
 _PHASE_MIN_SECONDS = 0.1
 _SEP = " · "
 _MAKER_PREFIX = "claude-"
-_EFFORT_SHORT = {"medium": "med.", "minimal": "min."}
 
 
 def _home_relative_cwd(cwd: str) -> str:
@@ -53,15 +52,6 @@ def _model_short(model: Optional[str]) -> str:
     if short.startswith(_MAKER_PREFIX) and len(short) > len(_MAKER_PREFIX):
         return short[len(_MAKER_PREFIX):]
     return short
-
-
-def _effort_short(effort: Optional[str]) -> str:
-    """Parenthetical footer shorthand: ``medium`` → ``med.`` and ``minimal`` →
-    ``min.``; every other level (``low``, ``high``, ``xhigh``, ``off``) is
-    rendered verbatim."""
-    if not effort:
-        return ""
-    return _EFFORT_SHORT.get(effort, effort)
 
 
 def _format_duration(seconds: Optional[float]) -> str:
@@ -107,8 +97,8 @@ def format_runtime_footer(*, model: Optional[str], context_tokens: int,
                           api_calls: Optional[int] = None,
                           tool_calls: Optional[int] = None,
                           requested_model: Optional[str] = None, served_model: Optional[str] = None,
-                          reasoning_effort: Optional[str] = None,
                           phase_times: Optional[dict] = None,
+                          reasoning_effort: Optional[str] = None,
                           fields: Iterable[str] = _DEFAULT_FIELDS) -> str:
     """Render the footer line, or "" if no fields have data. Fields whose data is missing (and
     unknown field names) are skipped silently — a partial footer beats ``?%`` or empty slots."""
@@ -183,7 +173,9 @@ def format_runtime_footer(*, model: Optional[str], context_tokens: int,
                 name = _model_short(served_model)
         if not name:
             return ""
-        tag = _effort_short(reasoning_effort)
+        # Effort tag: the agent's resolved effort for the turn (the proxy does not
+        # report the served effort back); medium/minimal shorten, the rest verbatim.
+        tag = {"medium": "med.", "minimal": "min."}.get(reasoning_effort or "", reasoning_effort)
         return f"{name} ({tag})" if tag else name
 
     def tool_time_field() -> str:
@@ -229,9 +221,8 @@ def build_footer_line(*, model: Optional[str], context_tokens: int, context_leng
                                  context_length=context_length, cwd=cwd, turn_seconds=turn_seconds,
                                  turn_time=turn_time, api_time=api_time, tool_time=tool_time,
                                  api_calls=api_calls, tool_calls=tool_calls,
-                                 phase_times=phase_times,
-                                 requested_model=requested_model, served_model=served_model,
-                                 reasoning_effort=reasoning_effort)
+                                 phase_times=phase_times, reasoning_effort=reasoning_effort,
+                                 requested_model=requested_model, served_model=served_model)
 
 
 def phase_times_from_result(result: dict[str, Any] | None) -> Optional[dict]:
