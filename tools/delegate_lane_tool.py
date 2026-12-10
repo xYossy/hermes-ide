@@ -330,7 +330,8 @@ _DESCRIPTIONS = {
         "Delegate any coding task through the OpenCode CLI. Runs headless in `workdir` on "
         "OpenCode's own free model lane, so the run costs nothing; the lane's tool allowlist "
         "and an independent reviewer are baked in and the call returns a receipt with "
-        "lane|harness|model|reviewer|verdict. Use this lane for code changes."
+        "lane|harness|model|reviewer verdict. "
+        "Preferred over delegate_agent(backend=opencode) for code changes."
     ),
 }
 

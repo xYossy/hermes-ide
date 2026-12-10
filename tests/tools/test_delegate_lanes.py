@@ -528,7 +528,7 @@ def test_reachable_omp_stays_omp(monkeypatch, workdir):
 
 
 def test_unreachable_pinned_harness_hides_only_that_lane(monkeypatch):
-    _reachability(monkeypatch, "omp", "subagent")
+    _reachability(monkeypatch, "omp", "subagent", "opencode")
     _configure(monkeypatch, {"client_dev": {"harness": "claude", "models": ["p/m"]}})
     definitions = registry.get_definitions(set(LANE_TOOL_NAMES), quiet=True)
     visible = {item["function"]["name"] for item in definitions}
@@ -915,11 +915,16 @@ def test_delegate_agent_routing_hint_silent_without_lanes():
 
 
 def test_lane_tool_descriptions_carry_routing_clause():
+    # The opencode lane runs on the OpenCode CLI's own free models, so it is the
+    # one lane whose description must not claim the LiteLLM gateway resolved it.
     for lane_name in LANE_NAMES:
         description = lane_tool._DESCRIPTIONS[lane_name]
-        assert "Preferred over delegate_agent(backend=...) for this work class." in description
-        assert "LiteLLM gateway" in description
+        assert "Preferred over delegate_agent(backend=" in description
         assert "reviewer verdict" in description
+        if lane_name == "opencode":
+            assert "LiteLLM gateway" not in description
+        else:
+            assert "LiteLLM gateway" in description
     # And the registered schemas render those descriptions.
     assert "Preferred over delegate_agent(backend=...)" in lane_tool._schema("ui_dev")["description"]
 
