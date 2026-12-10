@@ -2149,7 +2149,7 @@ def _coalesce_session_name_args(argv: list) -> list:
         "auth", "status", "cron", "doctor", "config", "pairing", "skills", "tools", "mcp",
         "sessions", "insights", "update", "uninstall", "profile",
         "plugins", "security", "webhook", "peer",
-        "memory", "dump", "debug", "backup", "import", "completion", "logs",
+        "memory", "dump", "debug", "backup", "import", "completion", "logs", "exec",
     }
     _SESSION_FLAGS = {"-c", "--continue", "-r", "--resume"}
 
@@ -2713,6 +2713,9 @@ def _build_cli_parser():
 
     from hermes_cli.send_cmd import register_send_subparser
     register_send_subparser(subparsers)
+
+    from hermes_cli.exec_cmd import build_exec_parser
+    build_exec_parser(subparsers)
 
     build_logout_parser(subparsers, cmd_logout=cmd_logout)
     build_auth_parser(subparsers, cmd_auth=cmd_auth)

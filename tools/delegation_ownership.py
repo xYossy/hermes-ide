@@ -1,9 +1,12 @@
 """Shared fork coding conventions for delegated coding agents."""
 
+import logging
 from pathlib import Path
 
 from hermes_constants import get_bundled_skills_dir
 
+
+logger = logging.getLogger(__name__)
 
 _CONVENTIONS_PATH = (
     get_bundled_skills_dir(Path(__file__).resolve().parent.parent / "skills")
@@ -23,7 +26,17 @@ def _read_conventions(path: Path) -> tuple[str, str]:
     return conventions, guidance.strip()
 
 
-FORK_CODING_CONVENTIONS, CODEBASE_OWNERSHIP_GUIDANCE = _read_conventions(_CONVENTIONS_PATH)
+try:
+    FORK_CODING_CONVENTIONS, CODEBASE_OWNERSHIP_GUIDANCE = _read_conventions(
+        _CONVENTIONS_PATH
+    )
+except (OSError, ValueError) as exc:
+    logger.debug(
+        "Fork coding conventions unavailable at %s: %s", _CONVENTIONS_PATH, exc
+    )
+    FORK_CODING_CONVENTIONS = ""
+    CODEBASE_OWNERSHIP_GUIDANCE = ""
+
 CODEBASE_OWNERSHIP_SENTENCE = CODEBASE_OWNERSHIP_GUIDANCE.split("\n\n", 1)[0]
 
 # Pre-SOUL callers used one paragraph and lacked the publishing-agent clause.
@@ -34,6 +47,8 @@ _LEGACY_CODEBASE_OWNERSHIP_GUIDANCE = " ".join(
 
 def ensure_codebase_ownership(text: str) -> str:
     """Add the complete conventions once, expanding legacy ownership material."""
+    if not FORK_CODING_CONVENTIONS:
+        return text
     if FORK_CODING_CONVENTIONS in text:
         return text
     if _LEGACY_CODEBASE_OWNERSHIP_GUIDANCE in text:
