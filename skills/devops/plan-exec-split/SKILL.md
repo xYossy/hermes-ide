@@ -97,3 +97,19 @@ file to start fresh. `-p <profile>` picks a different executor profile.
   `"failed": false` and the model the executor actually used.
 - A second run in the same workdir reports the same `session_id` and a lower
   `in` count than a cold start, which is the cache-hit proof.
+
+## Ledger
+
+Every `hermes exec` run appends one JSON line to
+`<hermes home>/logs/exec-turns.jsonl` (`$HERMES_HOME`, else `~/.hermes`). The
+task text is never logged — only its length (`task_chars`) and an 8-char hash
+(`task_sha`). Each line also carries `ts`, `workdir`, `profile`, `session_id`,
+`resumed`, `model`, `input_tokens`, `cache_read_tokens`, `output_tokens`,
+`api_calls`, `cost_usd`, `duration_ms`, `exit_code` and `answer_chars`. A
+logging failure never changes a run's exit code.
+
+Report a few days of runs with:
+
+```bash
+.venv/bin/python scripts/exec_turn_report.py
+```

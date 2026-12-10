@@ -67,3 +67,13 @@ def test_session_path_matches_the_go_helper():
     go_text = _GO.read_text(encoding="utf-8")
     assert 'SessionRelPath = ".hermes/exec-session"' in go_text
     assert ".hermes/exec-session" in _skill_text()
+
+
+def test_skill_points_at_the_run_ledger():
+    assert "exec-turns.jsonl" in _skill_text()
+
+
+def test_summary_marks_the_lane():
+    cli_text = _CLI.read_text(encoding="utf-8")
+    assert "🟢 free-lane" in cli_text
+    assert "💸 paid" in cli_text

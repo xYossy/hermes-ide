@@ -23,8 +23,13 @@ _FAILURE_EXIT = 1
 
 def _summary(result: dict) -> str:
     """Render the one-line spend report from the flattened Usage fields."""
+    marker = {
+        "free": "🟢 free-lane",
+        "paid": "💸 paid",
+    }.get(result.get("lane"), "· unknown")
     model = result.get("model") or "unknown"
     return (
+        f"{marker} | "
         f"model={model} "
         f"in={result.get('input_tokens') or 0} "
         f"cache={result.get('cache_read_tokens') or 0} "

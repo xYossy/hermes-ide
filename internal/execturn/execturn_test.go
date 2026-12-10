@@ -1,10 +1,13 @@
 package execturn
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildArgs(t *testing.T) {
@@ -147,5 +150,121 @@ func TestSummary(t *testing.T) {
 				t.Fatalf("Summary() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLaneFor(t *testing.T) {
+	tests := []struct {
+		name    string
+		model   string
+		costUSD float64
+		want    string
+	}{
+		{name: "free suffix", model: "subq-savant-1.4-free", costUSD: 0.05, want: "free"},
+		{name: "free suffix contributor", model: "iceman-contributor-free", costUSD: 0, want: "free"},
+		{name: "zero cost named model", model: "deepseek-v4.1-flash", costUSD: 0, want: "free"},
+		{name: "nonzero cost named model", model: "deepseek-v4.1-flash", costUSD: 0.05, want: "paid"},
+		{name: "empty model", model: "", costUSD: 0, want: "unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := LaneFor(tt.model, tt.costUSD); got != tt.want {
+				t.Fatalf("LaneFor(%q, %v) = %q, want %q", tt.model, tt.costUSD, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewLogEntryCopiesLane(t *testing.T) {
+	res := Result{Usage: Usage{Model: "m"}, Lane: "paid"}
+	entry := NewLogEntry(Request{Task: "t"}, res, time.Now())
+	if entry.Lane != "paid" {
+		t.Fatalf("LogEntry.Lane = %q, want %q", entry.Lane, "paid")
+	}
+}
+
+func TestLogPath(t *testing.T) {
+	got := LogPath("/home/u/.hermes")
+	want := filepath.Join("/home/u/.hermes", "logs", "exec-turns.jsonl")
+	if got != want {
+		t.Fatalf("LogPath() = %q, want %q", got, want)
+	}
+}
+
+func TestAppendLogCreatesDirAndRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "logs", "exec-turns.jsonl")
+	entries := []LogEntry{
+		{TS: "2026-01-01T00:00:00Z", Workdir: "/w/one", TaskChars: 5},
+		{TS: "2026-01-01T00:00:01Z", Workdir: "/w/two", TaskChars: 9},
+	}
+	for _, entry := range entries {
+		if err := AppendLog(path, entry); err != nil {
+			t.Fatalf("AppendLog() error: %v", err)
+		}
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read ledger: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if len(lines) != len(entries) {
+		t.Fatalf("ledger has %d lines, want %d", len(lines), len(entries))
+	}
+	for i, want := range entries {
+		var got LogEntry
+		if err := json.Unmarshal([]byte(lines[i]), &got); err != nil {
+			t.Fatalf("line %d is not JSON: %v", i, err)
+		}
+		if got.TS != want.TS || got.Workdir != want.Workdir || got.TaskChars != want.TaskChars {
+			t.Fatalf("line %d = %#v, want ts/workdir/task_chars from %#v", i, got, want)
+		}
+	}
+}
+
+func TestNewLogEntry(t *testing.T) {
+	started := time.Now()
+	res := Result{
+		Usage:    Usage{SessionID: "s1", Model: "m", InputTokens: 3},
+		Answer:   "done",
+		Resumed:  true,
+		ExitCode: 0,
+	}
+	entry := NewLogEntry(Request{Task: "hello", Workdir: "/w", Profile: "exec"}, res, started)
+
+	if entry.DurationMS < 0 {
+		t.Fatalf("DurationMS = %d, want >= 0", entry.DurationMS)
+	}
+	if len(entry.TaskSha) != 8 {
+		t.Fatalf("TaskSha = %q, want 8 hex chars", entry.TaskSha)
+	}
+	if entry.TaskChars != len("hello") || entry.AnswerChars != len("done") {
+		t.Fatalf("chars = task %d answer %d, want 5 and 4", entry.TaskChars, entry.AnswerChars)
+	}
+	if entry.Workdir != "/w" || entry.Profile != "exec" || entry.Model != "m" || entry.SessionID != "s1" {
+		t.Fatalf("NewLogEntry() lost fields: %#v", entry)
+	}
+
+	same := NewLogEntry(Request{Task: "hello"}, Result{}, started)
+	if same.TaskSha != entry.TaskSha {
+		t.Fatalf("same task hashes differ: %q vs %q", same.TaskSha, entry.TaskSha)
+	}
+	other := NewLogEntry(Request{Task: "goodbye"}, Result{}, started)
+	if other.TaskSha == entry.TaskSha {
+		t.Fatalf("different tasks share hash %q", other.TaskSha)
+	}
+}
+
+func TestResultDurationMSJSONRoundTrip(t *testing.T) {
+	data, err := json.Marshal(Result{DurationMS: 1234})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var got Result
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.DurationMS != 1234 {
+		t.Fatalf("DurationMS = %d, want 1234", got.DurationMS)
 	}
 }

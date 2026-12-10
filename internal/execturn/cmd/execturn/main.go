@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"time"
 
 	"hermes/execturn"
 )
@@ -26,6 +27,14 @@ import (
 func writeResult(result execturn.Result) {
 	encoder := json.NewEncoder(os.Stdout)
 	_ = encoder.Encode(result)
+}
+
+// logRun appends the run ledger line. A logging failure is reported but never
+// changes the run's exit code.
+func logRun(req execturn.Request, result execturn.Result, started time.Time) {
+	if err := execturn.AppendLog(execturn.LogPath(req.LogHome()), execturn.NewLogEntry(req, result, started)); err != nil {
+		fmt.Fprintf(os.Stderr, "execturn: log write failed: %v\n", err)
+	}
 }
 
 // run is the whole command, extracted for tests. The process exits with the
@@ -36,6 +45,7 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "execturn: invalid request: %v\n", err)
 		return 2
 	}
+	started := time.Now()
 
 	if req.UsageFile == "" {
 		file, err := os.CreateTemp("", "hermes-exec-usage-*.json")
@@ -63,7 +73,10 @@ func run() int {
 		if !errors.As(err, &exitErr) {
 			result.Answer = err.Error()
 			result.ExitCode = 1
+			result.DurationMS = time.Since(started).Milliseconds()
+			result.Lane = execturn.LaneFor(result.Model, result.EstimatedCostUSD)
 			writeResult(result)
+			logRun(req, result, started)
 			return 1
 		}
 		result.ExitCode = exitErr.ExitCode()
@@ -79,7 +92,10 @@ func run() int {
 	}
 
 	result.Answer = stdout.String()
+	result.DurationMS = time.Since(started).Milliseconds()
+	result.Lane = execturn.LaneFor(result.Model, result.EstimatedCostUSD)
 	writeResult(result)
+	logRun(req, result, started)
 	return 0
 }
 

@@ -2,11 +2,14 @@ package execturn
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // SessionRelPath is where a workdir keeps the id of its warm executor session.
@@ -35,9 +38,94 @@ type Usage struct {
 // Result is the stdout envelope for cmd/execturn.
 type Result struct {
 	Usage
-	Answer   string `json:"answer"`
-	Resumed  bool   `json:"resumed"`
-	ExitCode int    `json:"exit_code"`
+	Answer     string `json:"answer"`
+	Resumed    bool   `json:"resumed"`
+	ExitCode   int    `json:"exit_code"`
+	DurationMS int64  `json:"duration_ms"`
+	Lane       string `json:"lane"`
+}
+
+// LogEntry is one line of the run ledger. The task text is deliberately
+// absent: it can carry private data, so only its length and hash are recorded.
+type LogEntry struct {
+	TS              string  `json:"ts"`
+	Workdir         string  `json:"workdir"`
+	Profile         string  `json:"profile"`
+	TaskChars       int     `json:"task_chars"`
+	TaskSha         string  `json:"task_sha"`
+	SessionID       string  `json:"session_id"`
+	Resumed         bool    `json:"resumed"`
+	Model           string  `json:"model"`
+	Lane            string  `json:"lane"`
+	InputTokens     int     `json:"input_tokens"`
+	CacheReadTokens int     `json:"cache_read_tokens"`
+	OutputTokens    int     `json:"output_tokens"`
+	APICalls        int     `json:"api_calls"`
+	CostUSD         float64 `json:"cost_usd"`
+	DurationMS      int64   `json:"duration_ms"`
+	ExitCode        int     `json:"exit_code"`
+	AnswerChars     int     `json:"answer_chars"`
+}
+
+// LogPath is the run ledger path under a Hermes home directory.
+func LogPath(home string) string {
+	return filepath.Join(home, "logs", "exec-turns.jsonl")
+}
+
+// LogHome resolves the Hermes home: HERMES_HOME when set, else ~/.hermes.
+func (r Request) LogHome() string {
+	if home := os.Getenv("HERMES_HOME"); home != "" {
+		return home
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".hermes"
+	}
+	return filepath.Join(home, ".hermes")
+}
+
+// AppendLog appends one compact JSON line to path, creating its directory.
+func AppendLog(path string, entry LogEntry) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		return err
+	}
+	return nil
+}
+
+// NewLogEntry captures the ledger fields for one finished run.
+func NewLogEntry(req Request, res Result, started time.Time) LogEntry {
+	sum := sha256.Sum256([]byte(req.Task))
+	return LogEntry{
+		TS:              time.Now().UTC().Format(time.RFC3339),
+		Workdir:         req.Workdir,
+		Profile:         req.Profile,
+		TaskChars:       len(req.Task),
+		TaskSha:         hex.EncodeToString(sum[:])[:8],
+		SessionID:       res.SessionID,
+		Resumed:         res.Resumed,
+		Model:           res.Model,
+		Lane:            res.Lane,
+		InputTokens:     res.InputTokens,
+		CacheReadTokens: res.CacheReadTokens,
+		OutputTokens:    res.OutputTokens,
+		APICalls:        res.APICalls,
+		CostUSD:         res.EstimatedCostUSD,
+		DurationMS:      time.Since(started).Milliseconds(),
+		ExitCode:        res.ExitCode,
+		AnswerChars:     len(res.Answer),
+	}
 }
 
 // SessionPath is the per-workdir session id file.
@@ -94,6 +182,18 @@ func ParseUsage(data []byte) (Usage, error) {
 		return Usage{}, fmt.Errorf("parse usage: %w", err)
 	}
 	return usage, nil
+}
+
+// LaneFor labels a run: a "-free" suffix (any case) or zero cost on a named
+// model is "free"; an empty model is "unknown"; everything else is "paid".
+func LaneFor(model string, costUSD float64) string {
+	if model == "" {
+		return "unknown"
+	}
+	if strings.HasSuffix(strings.ToLower(model), "-free") || costUSD == 0 {
+		return "free"
+	}
+	return "paid"
 }
 
 // Summary renders the one-line spend report printed after the answer.
