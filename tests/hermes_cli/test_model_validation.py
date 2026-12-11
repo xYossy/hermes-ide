@@ -276,6 +276,12 @@ class TestCopilotNormalization:
         # Zen serves the standard Muse Spark variant on /v1/responses too.
         assert opencode_model_api_mode("opencode-zen", "muse-spark-1.2") == "codex_responses"
         assert opencode_model_api_mode("opencode-zen", "opencode-zen/muse-spark-1.2") == "codex_responses"
+        # Muse Ember speaks /v1/responses natively (reasoning item replay with
+        # encrypted_content); chat/completions drops reasoning_details.
+        assert opencode_model_api_mode("opencode-go", "muse-ember-1.1-free") == "codex_responses"
+        assert opencode_model_api_mode("opencode-go", "opencode-go/muse-ember-1.1-free") == "codex_responses"
+        assert opencode_model_api_mode("opencode-zen", "muse-ember-1.1-free") == "codex_responses"
+        assert opencode_model_api_mode("opencode-zen", "opencode-zen/muse-ember-1.1-free") == "codex_responses"
         # Grok models route via /v1/responses on both Zen and Go
         # (Zen/Go endpoint tables).
         assert opencode_model_api_mode("opencode-go", "grok-4.5") == "codex_responses"
