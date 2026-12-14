@@ -336,6 +336,11 @@ wandb/
 # delegated Claude Code session — working files, never product content (one was
 # committed by accident with #571 and tripped the no-tmp footguns gate).
 .hermes-claude-goal-brief.md
+# Same class of working file, written by the opencode delegate backend. Kept out
+# of git for the same reason, and because it changes on every delegated run: an
+# uncommitted copy is enough to make `hermes update` skip the code update on a
+# parked branch.
+.hermes-opencode-brief.md
 
 # Sidebar token for unpacked browser installs (deployed per machine, never in git)
 plugins/platforms/browser_sidebar/extension/token.txt
