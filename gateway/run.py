@@ -3952,6 +3952,7 @@ from gateway.run_goals import GatewayGoalsMixin
 from gateway.run_goal_intent import GatewayGoalIntentMixin
 from gateway.run_goal_auto import GatewayGoalAutoMixin
 from gateway.run_goal_retrospective import GatewayGoalRetrospectiveMixin
+from gateway.run_friction_retrospective import GatewayFrictionRetrospectiveMixin
 from gateway.run_agent_cache import GatewayAgentCacheMixin
 from gateway.run_profile_reconcile import GatewayProfileReconcileMixin
 from gateway.run_hygiene_compression import GatewayHygieneCompressionMixin
@@ -5550,6 +5551,9 @@ def _finish_queued_followup_result(
     from gateway.warning_notifications import diagnostic_turn_muted
 
     merged = _preserve_queued_followup_history_offset(current_result, followup_result)
+    receipts = getattr(pending_event, "_goal_results", None)
+    if isinstance(merged, dict) and isinstance(receipts, list):
+        merged.setdefault("_queued_goal_results", []).extend(receipts)
     if isinstance(merged, dict) and "queued_terminal_inbound_id" not in merged:
         merged = {
             **merged,
@@ -5920,7 +5924,7 @@ class GatewayRunner(
     GatewayShutdownMixin, GatewayBusySessionMixin, GatewayConfigLoadersMixin, GatewayStartupMixin,
     GatewaySessionWatchersMixin, GatewayNotificationsMixin, GatewayInboundMixin, GatewayGoalsMixin,
     GatewayGoalIntentMixin, GatewayGoalAutoMixin, GatewayGoalRetrospectiveMixin, GatewayAgentCacheMixin, GatewayProfileReconcileMixin,
-    GatewayHygieneCompressionMixin, GatewayIncognitoMixin):
+    GatewayHygieneCompressionMixin, GatewayIncognitoMixin, GatewayFrictionRetrospectiveMixin):
     """Main gateway controller: manages adapter lifecycles, routes messages to/from the agent."""
 
     # Class-level defaults so partial construction in tests doesn't

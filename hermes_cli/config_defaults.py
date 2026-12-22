@@ -152,6 +152,13 @@ DEFAULT_CONFIG = {
         # regular retries are exhausted, with capped exponential backoff. Default
         # 25 min rides out WAN outages; 0 restores the fast-fail behavior.
         "transport_retry_window_seconds": 1500,
+        # Total seconds a user turn may keep waiting on rate limits (HTTP 429)
+        # after the regular retries are exhausted — a provider-stated reset
+        # time is the wait (never clamped at the regular 600s Retry-After
+        # cap), the doubling schedule 1→2→4→…→600s applies otherwise, every
+        # wait clamped to the remaining window. Default one week rides out
+        # provider storms; 0 restores the legacy fast-fail.
+        "rate_limit_retry_window_seconds": 604800,
         # Empty-response retry guard (NS-503).  The empty-retry loop
         # re-sends the full conversation input at full price on every
         # attempt; these settings stop it from re-billing *deterministic*
@@ -1059,6 +1066,12 @@ DEFAULT_CONFIG = {
         # The retrospective pass reclassifies the completed exchange and can recover a missed task;
         # goals.auto.retrospective.enabled=false keeps only the arrival-time decision.
         "auto": {"enabled": True, "retrospective": {"enabled": True}},
+    },
+    # Papercuts — opt-in post-turn Jev retrospective that flags tool/workflow friction in a
+    # completed exchange. Dry-run by default: candidates are agent.log lines only; setting
+    # dry_run=false logs detected friction through the papercuts plugin into its JSONL journal.
+    "papercuts": {
+        "retrospective": {"enabled": False, "dry_run": True},
     },
     # Loops — /loop re-runs a prompt or slash command on a cadence in-session. Fixed interval fires
     # on the user's clock; self-paced (no interval) starts at the floor and backs off exponentially

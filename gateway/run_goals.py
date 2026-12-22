@@ -408,6 +408,7 @@ class GatewayGoalsMixin:
         source: Any,
         final_response: str,
         auto_decision: Any = None,
+        delegation_events=(),
     ) -> None:
         """Run the goal judge after a gateway turn and, if still active,
         enqueue a continuation prompt for the same session.
@@ -458,18 +459,12 @@ class GatewayGoalsMixin:
                     logger.debug("auto-goal notice deferral failed: %s", exc)
 
         mgr = GoalManager(session_id=sid, default_max_turns=max_turns)
-        if not mgr.is_active():
+        if not (mgr.is_active() or (delegation_events and mgr.has_goal())):
             try:
                 await self._release_held_goal_answer(source, sid)
             except Exception:
                 pass
             return
-
-        try:
-            from hermes_cli.goals import gather_background_processes as _gather_bg
-            _bg_procs = _gather_bg()
-        except Exception:
-            _bg_procs = None
 
         # evaluate_after_turn calls judge_goal() which makes a synchronous
         # HTTP request to the auxiliary LLM.  Running it on the event-loop
@@ -481,11 +476,7 @@ class GatewayGoalsMixin:
         # resolution would then read credentials unscoped and fail under
         # multiplexing (same pattern as compression in slash_commands.py).
         decision = await self._run_in_executor_with_context(
-            lambda: mgr.evaluate_after_turn(
-                final_response or "",
-                user_initiated=True,
-                background_processes=_bg_procs,
-            ),
+            lambda: mgr.evaluate_after_turn(final_response or "", delegation_events=delegation_events),
         )
         msg = decision.get("message") or ""
 
@@ -568,11 +559,23 @@ class GatewayGoalsMixin:
             except Exception as exc:
                 logger.debug("retrospective goal hook failed: %s", exc)
             try:
+                await self._friction_retrospective_after_turn(
+                    event=event,
+                    source=source,
+                    session_entry=session_entry,
+                    agent_result=agent_result,
+                    final_response=final_text,
+                    is_internal=is_internal,
+                )
+            except Exception as exc:
+                logger.debug("friction retrospective hook failed: %s", exc)
+            try:
                 await self._post_turn_goal_continuation(
                     session_entry=session_entry,
                     source=source,
                     final_response=final_text,
                     auto_decision=auto_decision,
+                    delegation_events=getattr(event, "_goal_results", ()),
                 )
             except Exception as exc:
                 logger.debug("goal continuation hook failed: %s", exc)
