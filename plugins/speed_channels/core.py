@@ -117,15 +117,34 @@ def _read_env_key(path: Path, key: str) -> str:
     raise SpeedChannelsError(f"{key} missing in {path}")
 
 
-# Env var holding the bot token in HERMES_HOME/secrets/discord.env, same
-# source as home_server/quota_channels. A constant so tests reference the key
-# instead of re-typing the literal.
+# Env var holding the bot token in the token env file. A constant so tests
+# reference the key instead of re-typing the literal.
 DISCORD_TOKEN_ENV_KEY = "DISCORD_BOT_TOKEN"
 
 
+def _token_env_path() -> Path:
+    """Token env file from config, defaulting to secrets/discord.env."""
+    from hermes_cli.config import load_config_readonly
+
+    try:
+        raw = load_config_readonly()
+    except Exception:
+        return _secret_env("discord.env")
+    plugins = raw.get("plugins") if isinstance(raw, Mapping) else None
+    entries = plugins.get("entries") if isinstance(plugins, Mapping) else None
+    entry = entries.get("speed_channels") if isinstance(entries, Mapping) else None
+    settings = entry.get("settings") if isinstance(entry, Mapping) else None
+    configured = (
+        settings.get("token_env_file") if isinstance(settings, Mapping) else None
+    )
+    if isinstance(configured, str) and configured.strip():
+        return _hermes_home() / configured.strip()
+    return _secret_env("discord.env")
+
+
 def discord_token() -> str:
-    """Bot token from HERMES_HOME/secrets/discord.env. Never logged."""
-    return _read_env_key(_secret_env("discord.env"), DISCORD_TOKEN_ENV_KEY)
+    """Bot token from the configured env file. Never logged."""
+    return _read_env_key(_token_env_path(), DISCORD_TOKEN_ENV_KEY)
 
 
 def load_state() -> dict:
@@ -606,6 +625,34 @@ def rename_channel(
     return "renamed"
 
 
+_CHANNEL_ACCESS_CODES = {
+    50001: "missing access",
+    10003: "unknown channel",
+    50013: "missing permissions",
+}
+_CHANNEL_ACCESS_STATUSES = {403: "forbidden", 404: "not found"}
+_DISCORD_STATUS_RE = re.compile(
+    r"^discord (?:channel fetch|rename).*?returned (\d{3}):"
+)
+_DISCORD_CODE_RE = re.compile(r'"code"\s*:\s*(\d+)')
+
+
+def _channel_access_warning(exc: SpeedChannelsError) -> Optional[str]:
+    """Short warning when Discord says the bot cannot see or touch a channel."""
+    match = _DISCORD_STATUS_RE.match(str(exc))
+    if match is None:
+        return None
+    status = int(match.group(1))
+    code_match = _DISCORD_CODE_RE.search(str(exc))
+    code = int(code_match.group(1)) if code_match else None
+    if status not in _CHANNEL_ACCESS_STATUSES and code not in _CHANNEL_ACCESS_CODES:
+        return None
+    reason = _CHANNEL_ACCESS_CODES.get(code) or _CHANNEL_ACCESS_STATUSES.get(
+        status, "channel unavailable"
+    )
+    return f"{status} {reason}"
+
+
 # ---------------------------------------------------------------------------
 # Tick
 # ---------------------------------------------------------------------------
@@ -653,6 +700,7 @@ def run_tick(
 
     did_poll = False
     names: Dict[str, str] = {}
+    warnings: List[str] = []
     if poll_due(state, interval, force=force, now_fn=now_fn):
         now = float(now_fn())
         names = {
@@ -662,7 +710,15 @@ def run_tick(
             "agents": agents_name(config["state_db"], now_fn=now_fn),
         }
         for key, name in names.items():
-            rename_channel(config["channel_ids"][key], name, headers, http_fn=http_fn)
+            try:
+                rename_channel(
+                    config["channel_ids"][key], name, headers, http_fn=http_fn
+                )
+            except SpeedChannelsError as exc:
+                warning = _channel_access_warning(exc)
+                if warning is None:
+                    raise
+                warnings.append(f"{key}: {warning}")
         last = now
         did_poll = True
 
@@ -708,4 +764,5 @@ def run_tick(
         "latency_ms": latency_ms,
         "pending_latency_ms": pending_latency_ms,
         "names": names,
+        "warnings": warnings,
     }

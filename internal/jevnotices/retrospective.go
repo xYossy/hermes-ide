@@ -15,8 +15,9 @@ import (
 const (
 	// JEVDecisionsURL is the fixed Decisions endpoint used by goal intent.
 	JEVDecisionsURL = "https://opencode.ai/inference/systemone/v1/systemone"
-	// JEVModel is the fixed Jev model used by goal intent.
-	JEVModel                   = "jev-1.14.0"
+	// JEVModel is the fixed Jev model used by goal intent. Only the -free
+	// alias is served by the Decisions endpoint; jev-1.14.0 answers 400.
+	JEVModel                   = "jev-1.13-free"
 	retrospectiveAttempts      = 2
 	retrospectiveBodyLimit     = 1 << 20
 	retrospectiveMessageLimit  = 3000

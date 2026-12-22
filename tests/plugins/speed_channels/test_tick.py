@@ -13,6 +13,7 @@ import pytest
 from conftest import FIXED_NOW, SHELLY_A, SHELLY_B, SHELLY_DEAD
 from plugins.speed_channels import core
 from plugins.speed_channels.core import (
+    SpeedChannelsError,
     fmt_time,
     fmt_ts,
     load_state,
@@ -48,6 +49,7 @@ def test_first_tick_polls_and_renames_all_four_vitals_and_the_label(
 
     assert report["success"] is True
     assert report["did_poll"] is True
+    assert report["warnings"] == []
     assert report["category"] == "renamed"
     assert report["latency_ms"] == 33.3
     assert set(report["names"]) == {"power", "wan", "spend", "agents"}
@@ -158,6 +160,32 @@ def test_dead_plugs_degrade_only_the_power_channel(state_db, config, transport, 
     # Every other channel still renames.
     assert set(patched) == VITALS | {"cat"}
     assert patched["cw"].startswith("WAN: ↓ ")
+
+
+def test_forbidden_channel_warns_and_other_channels_still_rename(
+    state_db, config, transport, now, ping
+):
+    transport.forbidden.add("cw")
+
+    report = run_tick(config, now_fn=now, http_fn=transport, ping_fn=ping)
+
+    assert report["success"] is True
+    assert report["warnings"] == ["wan: 403 missing access"]
+    assert report["category"] == "renamed"
+    patched = dict(transport.patched)
+    assert set(patched) == {"cp", "cd", "ca", "cat"}
+    assert patched["cp"] == "Power: 63W · 2/3 online"
+    assert patched["cd"] == "Spend: 0 tok · 0 calls"
+    assert patched["ca"] == "Agents: 0 running · 0 done"
+
+
+def test_server_error_on_a_channel_still_fails_the_tick(
+    state_db, config, transport, now, ping
+):
+    transport.patch_status = 500
+
+    with pytest.raises(SpeedChannelsError, match="500"):
+        run_tick(config, now_fn=now, http_fn=transport, ping_fn=ping)
 
 
 def test_unreadable_database_degrades_only_spend_and_agents(

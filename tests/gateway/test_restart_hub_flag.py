@@ -1,4 +1,4 @@
-"""Opt-in ``restart_hub`` — the SUCCESSOR gateway bounces hermes-discord-hub.service.
+"""Opt-in ``restart_hub`` — the SUCCESSOR gateway bounces hermes-ide-discord-hub.service.
 
 Contract:
 * every surface defaults to false (tool schema, ``/restart``, control-socket
@@ -29,7 +29,7 @@ from gateway.platforms.base import SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from tests.gateway.restart_test_helpers import make_restart_runner, make_restart_source
 
-HUB_UNIT = "hermes-discord-hub.service"
+HUB_UNIT = "hermes-ide-discord-hub.service"
 PENDING_NAME = ".restart_hub_pending.json"
 RESULT_NAME = ".restart_hub_result.json"
 NOTICE_TEXT = "♻ Gateway restarted successfully. Your session continues."
@@ -506,7 +506,7 @@ def test_bounce_unit_missing_is_warning(tmp_path):
     home = tmp_path
     write_hub_pending(home)
     run, calls = _fake_systemctl(
-        shows=[SimpleNamespace(returncode=5, stdout="", stderr="Unit hermes-discord-hub.service not found.")],
+        shows=[SimpleNamespace(returncode=5, stdout="", stderr="Unit hermes-ide-discord-hub.service not found.")],
     )
 
     assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True

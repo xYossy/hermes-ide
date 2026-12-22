@@ -52,6 +52,9 @@ def main(argv: list | None = None) -> int:
         print(f"speed-channels: {exc}")
         return 1
 
+    for warning in result.get("warnings", []):
+        print(f"speed-channels: warning: {warning}", file=sys.stderr)
+
     if args.debug:
         import json
 

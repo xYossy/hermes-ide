@@ -51,7 +51,7 @@ RESTART_SCHEMA = {
             "restart_hub": {
                 "type": "boolean",
                 "description": (
-                    "Also restart hermes-discord-hub.service. The successor "
+                    "Also restart hermes-ide-discord-hub.service. The successor "
                     "gateway process performs the bounce after it comes up "
                     "(never this dying process), so the hub's Discord/Matrix "
                     "sessions re-attach to a fresh hub alongside the gateway. "

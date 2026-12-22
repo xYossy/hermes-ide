@@ -1,7 +1,7 @@
 """Opt-in Discord/Matrix hub bounce across a gateway restart — successor-side only.
 
 ``restart_hub`` (the ``restart`` tool, ``/restart --hub``, the control-socket
-verb) asks the NEXT gateway process to bounce ``hermes-discord-hub.service``
+verb) asks the NEXT gateway process to bounce ``hermes-ide-discord-hub.service``
 after it comes up. The dying process must never run systemctl itself — a
 SIGTERM to the gateway would kill the child mid-command — so the hand-off is a
 small pending marker in HERMES_HOME, written before ``request_restart()`` and
@@ -29,7 +29,7 @@ from utils import atomic_json_write
 
 logger = logging.getLogger("gateway.run")
 
-HUB_UNIT = "hermes-discord-hub.service"
+HUB_UNIT = "hermes-ide-discord-hub.service"
 PENDING_FILENAME = ".restart_hub_pending.json"
 RESULT_FILENAME = ".restart_hub_result.json"
 # discord/matrix hub_client.py both log "Attached generation %s to <Discord|Matrix> hub pid %s"
@@ -137,7 +137,7 @@ def consume_restart_hub_bounce(
     """One-shot successor-side bounce; a second call is a no-op.
 
     Consumes ``.restart_hub_pending.json`` (that consumption is the idempotence
-    — a second call finds no marker), then bounces ``hermes-discord-hub.service``
+    — a second call finds no marker), then bounces ``hermes-ide-discord-hub.service``
     via systemctl through the injectable *run*/*sleep*. Never raises and never
     fails the restart: every failure path records a warning report instead.
     Returns True when a bounce was attempted.

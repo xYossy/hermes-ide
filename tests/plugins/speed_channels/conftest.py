@@ -71,6 +71,7 @@ class FakeTransport:
             "cat": {"id": "cat", "name": "Speeds"},
         }
         self.patch_status = 200  # override to simulate 429/403 on PATCH
+        self.forbidden = set()  # channel ids Discord refuses (403 Missing Access)
 
         self.requests = []  # (method, url, headers-lower, body)
         self.patched = []  # (channel_id, new_name)
@@ -103,6 +104,10 @@ class FakeTransport:
         parts = path.strip("/").split("/")
         if len(parts) != 2 or parts[0] != "channels":
             return self._json({"message": "unrouted"}, status=404)
+        if parts[1] in self.forbidden:
+            return self._json(
+                {"message": "Missing Access", "code": 50001}, status=403
+            )
         chan = self.channels.get(parts[1])
         if chan is None:
             return self._json({"message": "Unknown Channel"}, status=404)

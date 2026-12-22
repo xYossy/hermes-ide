@@ -2729,7 +2729,9 @@ WantedBy={wanted_by}
 
 def get_discord_hub_service_name() -> str:
     """The single Discord transport unit shared by this installation's profiles."""
-    return "hermes-discord-hub"
+    # Hermes IDE ships its hub under the hermes-ide- name so the installer
+    # never creates a second hub beside the live one.
+    return "hermes-ide-discord-hub"
 
 
 def get_discord_hub_systemd_unit_path(system: bool = False) -> Path:

@@ -1227,9 +1227,19 @@ app.post('/status', async (req, res) => {
     return res.status(503).json({ error: 'Not connected to WhatsApp' });
   }
 
-  const { text, audience, dryRun, backgroundColor = '#0A1014' } = req.body;
-  if (!text) {
-    return res.status(400).json({ error: 'text is required' });
+  const { text, mediaPath, mediaType, audience, dryRun, backgroundColor = '#0A1014' } = req.body;
+  if (!text && !mediaPath) {
+    return res.status(400).json({ error: 'text or mediaPath is required' });
+  }
+  if (mediaPath) {
+    if (!existsSync(mediaPath)) {
+      return res.status(404).json({ error: `File not found: ${mediaPath}` });
+    }
+    const mediaExt = mediaPath.toLowerCase().split('.').pop();
+    const resolvedType = mediaType || inferMediaType(mediaExt);
+    if (resolvedType !== 'image' && resolvedType !== 'video') {
+      return res.status(400).json({ error: 'status media supports image or video only' });
+    }
   }
 
   try {
@@ -1264,7 +1274,18 @@ app.post('/status', async (req, res) => {
       return res.json({ success: true, dryRun: true, audience: statusJidList.length });
     }
 
-    const sent = await sendWithTimeout('status@broadcast', { text }, {
+    let statusPayload = { text };
+    if (mediaPath) {
+      const mediaExt = mediaPath.toLowerCase().split('.').pop();
+      const resolvedType = mediaType || inferMediaType(mediaExt);
+      statusPayload = mediaPayloadForFile({
+        buffer: readFileSync(mediaPath),
+        filePath: mediaPath,
+        mediaType: resolvedType,
+        caption: text,
+      });
+    }
+    const sent = await sendWithTimeout('status@broadcast', statusPayload, {
       statusJidList,
       backgroundColor,
     });
