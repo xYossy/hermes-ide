@@ -108,10 +108,16 @@ def _log_size(log_path: Path) -> int:
         return 0
 
 
-def _read_main_pid(run: Callable[..., Any]) -> tuple[Optional[int], str]:
+_SYSTEMCTL_USER = ("systemctl", "--user")
+_SYSTEMCTL_SYSTEM = ("systemctl",)
+
+
+def _read_main_pid(
+    run: Callable[..., Any], prefix: tuple[str, ...],
+) -> tuple[Optional[int], str]:
     """``(MainPID or None, non-empty detail when the probe failed)``."""
     proc = run(
-        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        [*prefix, "show", HUB_UNIT, "-p", "MainPID", "--value"],
         capture_output=True, text=True,
     )
     if proc.returncode != 0:
@@ -125,6 +131,35 @@ def _read_main_pid(run: Callable[..., Any]) -> tuple[Optional[int], str]:
     if pid <= 0:
         return None, "unit is not running"
     return pid, ""
+
+
+def _probe_hub_scope(
+    run: Callable[..., Any],
+) -> tuple[Optional[tuple[str, ...]], Optional[int], str]:
+    """Pick the manager running the hub: user units first, then system units.
+
+    Returns ``(prefix, old_pid, detail)``. ``prefix`` is None when neither
+    manager has an active MainPID; ``detail`` names both managers' failures.
+    Raises FileNotFoundError when systemctl itself is missing, and the last
+    probe error when both managers failed to run.
+    """
+    details: list[str] = []
+    failed: list[BaseException] = []
+    for label, prefix in (("user", _SYSTEMCTL_USER), ("system", _SYSTEMCTL_SYSTEM)):
+        try:
+            pid, detail = _read_main_pid(run, prefix)
+        except FileNotFoundError:
+            raise
+        except Exception as exc:
+            failed.append(exc)
+            details.append(f"{label} manager: {exc}")
+            continue
+        if pid is not None:
+            return prefix, pid, ""
+        details.append(f"{label} manager: {detail}")
+    if len(failed) == 2:
+        raise failed[-1]
+    return None, None, "; ".join(details)
 
 
 def consume_restart_hub_bounce(
@@ -174,7 +209,7 @@ def consume_restart_hub_bounce(
     )
 
     try:
-        old_pid, detail = _read_main_pid(run)
+        prefix, old_pid, detail = _probe_hub_scope(run)
     except FileNotFoundError:
         _record(home, success=False, warning="systemctl not found; hub unit was not bounced",
                 old_pid=None, new_pid=None, attached_generation=False,
@@ -185,7 +220,7 @@ def consume_restart_hub_bounce(
                 old_pid=None, new_pid=None, attached_generation=False,
                 log_offset=log_offset, now=now)
         return True
-    if old_pid is None:
+    if old_pid is None or prefix is None:
         _record(home, success=False,
                 warning=f"could not read MainPID for {HUB_UNIT} ({detail})",
                 old_pid=None, new_pid=None, attached_generation=False,
@@ -193,7 +228,7 @@ def consume_restart_hub_bounce(
         return True
 
     try:
-        proc = run(["systemctl", "restart", HUB_UNIT], capture_output=True, text=True)
+        proc = run([*prefix, "restart", HUB_UNIT], capture_output=True, text=True)
     except FileNotFoundError:
         _record(home, success=False, warning="systemctl not found; hub unit was not bounced",
                 old_pid=old_pid, new_pid=None, attached_generation=False,
@@ -215,7 +250,7 @@ def consume_restart_hub_bounce(
     new_pid: Optional[int] = None
     for _ in range(_PID_POLL_ATTEMPTS):
         try:
-            pid, _detail = _read_main_pid(run)
+            pid, _detail = _read_main_pid(run, prefix)
         except Exception:
             pid = None
         if pid is not None and pid != old_pid:

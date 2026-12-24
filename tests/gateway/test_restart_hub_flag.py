@@ -349,7 +349,7 @@ def _fake_systemctl(shows, *, restart_rc=0, restart_stderr=""):
 
     def run(argv, **_kwargs):
         calls.append(list(argv))
-        if argv[1] == "show":
+        if "show" in argv:
             result = next(show_results)
             if isinstance(result, BaseException):
                 raise result
@@ -387,10 +387,10 @@ def test_consume_bounces_hub_unit_success(tmp_path):
 
     assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True
 
-    assert calls[0] == ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"]
-    assert calls[1] == ["systemctl", "restart", HUB_UNIT]
+    assert calls[0] == ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"]
+    assert calls[1] == ["systemctl", "--user", "restart", HUB_UNIT]
     # calls[2] is the post-restart MainPID poll that confirmed pid 222.
-    assert calls[2] == ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"]
+    assert calls[2] == ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"]
     assert not (home / PENDING_NAME).exists()
     report = _result(home)
     assert report["success"] is True
@@ -505,17 +505,89 @@ def test_bounce_unit_missing_is_warning(tmp_path):
 
     home = tmp_path
     write_hub_pending(home)
-    run, calls = _fake_systemctl(
-        shows=[SimpleNamespace(returncode=5, stdout="", stderr="Unit hermes-ide-discord-hub.service not found.")],
+    missing = SimpleNamespace(
+        returncode=5, stdout="", stderr="Unit hermes-ide-discord-hub.service not found."
     )
+    run, calls = _fake_systemctl(shows=[missing, missing])
 
     assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True
 
-    assert calls == [["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"]]
+    assert calls == [
+        ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+    ]
     report = _result(home)
     assert report["success"] is False
     assert "not found" in report["warning"]
     assert load_hub_warning(home)
+
+
+def test_bounce_falls_back_to_system_scope_when_user_pid_is_zero(tmp_path):
+    from gateway.restart_hub import consume_restart_hub_bounce, write_hub_pending
+
+    home = tmp_path
+    write_hub_pending(home)
+    # User manager has no active hub (MainPID 0); the system manager does.
+    run, calls = _fake_systemctl(shows=["0", 111, 222])
+
+    assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True
+
+    assert calls == [
+        ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "restart", HUB_UNIT],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+    ]
+    report = _result(home)
+    assert report["success"] is True
+    assert report["old_pid"] == 111
+    assert report["new_pid"] == 222
+
+
+def test_bounce_falls_back_to_system_scope_when_user_probe_fails(tmp_path):
+    from gateway.restart_hub import consume_restart_hub_bounce, write_hub_pending
+
+    home = tmp_path
+    write_hub_pending(home)
+    run, calls = _fake_systemctl(
+        shows=[RuntimeError("Failed to connect to bus"), 111, 222]
+    )
+
+    assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True
+
+    assert calls == [
+        ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "restart", HUB_UNIT],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+    ]
+    report = _result(home)
+    assert report["success"] is True
+    assert report["old_pid"] == 111
+    assert report["new_pid"] == 222
+
+
+def test_bounce_both_scopes_without_hub_is_warning(tmp_path):
+    from gateway.restart_hub import consume_restart_hub_bounce, write_hub_pending
+
+    home = tmp_path
+    write_hub_pending(home)
+    run, calls = _fake_systemctl(shows=["0", "0"])
+
+    assert consume_restart_hub_bounce(home, run=run, sleep=_no_sleep) is True
+
+    assert calls == [
+        ["systemctl", "--user", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+        ["systemctl", "show", HUB_UNIT, "-p", "MainPID", "--value"],
+    ]
+    assert not (home / PENDING_NAME).exists()
+    report = _result(home)
+    assert report["success"] is False
+    assert "user manager: unit is not running" in report["warning"]
+    assert "system manager: unit is not running" in report["warning"]
+    line = load_hub_warning(home)
+    assert "unit is not running" in line
+    assert line.endswith("; gateway restart continued")
 
 
 def load_hub_warning(home: Path) -> str:
