@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Назву відхилено: {error}"
     title_error_untitled:  "\n⚠️ {error} — сесію запущено без назви."
     title_empty_untitled:  "\n⚠️ Після очищення назва порожня — сесію запущено без назви."
+    handoff_copy_failed:   "⚠️ Сеанс скинуто, але історію розмови не вдалося скопіювати — попередній сеанс і досі доступний через /resume. Помилка: {error}"
     tip:                   "\n✦ Порада: {tip}"
 
   incognito:

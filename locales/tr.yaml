@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Başlık reddedildi: {error}"
     title_error_untitled:  "\n⚠️ {error} — oturum başlıksız başlatıldı."
     title_empty_untitled:  "\n⚠️ Temizlik sonrası başlık boş — oturum başlıksız başlatıldı."
+    handoff_copy_failed:   "⚠️ Oturum sıfırlandı, ancak konuşma geçmişi kopyalanamadı — önceki oturum /resume ile kullanılabilir. Hata: {error}"
     tip:                   "\n✦ İpucu: {tip}"
 
   incognito:

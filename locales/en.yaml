@@ -158,6 +158,7 @@ gateway:
     title_rejected:        "\n⚠️ Title rejected: {error}"
     title_error_untitled:  "\n⚠️ {error} — session started untitled."
     title_empty_untitled:  "\n⚠️ Title is empty after cleanup — session started untitled."
+    handoff_copy_failed:   "⚠️ Session reset, but the conversation history could not be copied — the previous session is still available via /resume. Error: {error}"
     tip:                   "\n✦ Tip: {tip}"
 
   incognito:

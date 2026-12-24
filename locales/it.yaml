@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Titolo rifiutato: {error}"
     title_error_untitled:  "\n⚠️ {error} — sessione avviata senza titolo."
     title_empty_untitled:  "\n⚠️ Il titolo è vuoto dopo la pulizia — sessione avviata senza titolo."
+    handoff_copy_failed:   "⚠️ Sessione reimpostata, ma non è stato possibile copiare la cronologia della conversazione — la sessione precedente è ancora disponibile con /resume. Errore: {error}"
     tip:                   "\n✦ Suggerimento: {tip}"
 
   incognito:

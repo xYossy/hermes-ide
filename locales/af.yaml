@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Titel verwerp: {error}"
     title_error_untitled:  "\n⚠️ {error} — sessie sonder titel begin."
     title_empty_untitled:  "\n⚠️ Titel is leeg na opruiming — sessie sonder titel begin."
+    handoff_copy_failed:   "⚠️ Sessie gereset, maar die gespreksgeskiedenis kon nie gekopieer word nie — die vorige sessie is steeds beskikbaar via /resume. Fout: {error}"
     tip:                   "\n✦ Wenk: {tip}"
 
   incognito:

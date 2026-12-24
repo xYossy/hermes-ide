@@ -148,6 +148,7 @@ gateway:
     title_rejected:        "\n⚠️ Teideal diúltaithe: {error}"
     title_error_untitled:  "\n⚠️ {error} — seisiún tosaithe gan teideal."
     title_empty_untitled:  "\n⚠️ Tá an teideal folamh tar éis glanta — seisiún tosaithe gan teideal."
+    handoff_copy_failed:   "⚠️ Athshocraíodh an seisiún, ach níorbh fhéidir stair an chomhrá a chóipeáil — tá an seisiún roimhe seo fós ar fáil trí /resume. Earráid: {error}"
     tip:                   "\n✦ Leid: {tip}"
 
   incognito:

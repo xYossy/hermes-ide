@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ 標題遭拒絕：{error}"
     title_error_untitled:  "\n⚠️ {error} — 工作階段以未命名方式啟動。"
     title_empty_untitled:  "\n⚠️ 清理後標題為空 — 工作階段以未命名方式啟動。"
+    handoff_copy_failed:   "⚠️ 工作階段已重設，但無法複製對話記錄 — 先前的工作階段仍可透過 /resume 使用。錯誤：{error}"
     tip:                   "\n✦ 提示：{tip}"
 
   incognito:

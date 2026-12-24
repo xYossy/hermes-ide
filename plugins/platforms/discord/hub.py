@@ -1061,6 +1061,7 @@ class DiscordHubServer:
                 await adapter.handle_message(MessageEvent(
                     text="/new", message_type=MessageType.TEXT, source=source,
                     user_id=user_id, user_name=name, message_id=str(payload.message_id),
+                    metadata={"clear_handoff": True},
                 ))
                 logger.info("clear-reaction: 🧹 from %s in %s -> /new", user_id, chat_id)
             except Exception:

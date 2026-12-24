@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ 标题被拒绝：{error}"
     title_error_untitled:  "\n⚠️ {error} — 会话以未命名方式启动。"
     title_empty_untitled:  "\n⚠️ 清理后标题为空 — 会话以未命名方式启动。"
+    handoff_copy_failed:   "⚠️ 会话已重置，但无法复制对话记录 — 先前的会话仍可通过 /resume 使用。错误：{error}"
     tip:                   "\n✦ 提示：{tip}"
 
   incognito:

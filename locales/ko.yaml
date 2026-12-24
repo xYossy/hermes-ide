@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ 제목이 거부되었습니다: {error}"
     title_error_untitled:  "\n⚠️ {error} — 제목 없이 세션을 시작했습니다."
     title_empty_untitled:  "\n⚠️ 정리 후 제목이 비어 있습니다 — 제목 없이 세션을 시작했습니다."
+    handoff_copy_failed:   "⚠️ 세션이 초기화되었지만 대화 기록을 복사하지 못했습니다 — 이전 세션은 /resume으로 계속 사용할 수 있습니다. 오류: {error}"
     tip:                   "\n✦ 팁: {tip}"
 
   incognito:

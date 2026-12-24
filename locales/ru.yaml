@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Название отклонено: {error}"
     title_error_untitled:  "\n⚠️ {error} — сеанс запущен без названия."
     title_empty_untitled:  "\n⚠️ После очистки название пусто — сеанс запущен без названия."
+    handoff_copy_failed:   "⚠️ Сеанс сброшен, но историю переписки скопировать не удалось — предыдущий сеанс по-прежнему доступен через /resume. Ошибка: {error}"
     tip:                   "\n✦ Совет: {tip}"
 
   incognito:

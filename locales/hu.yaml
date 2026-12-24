@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Cím elutasítva: {error}"
     title_error_untitled:  "\n⚠️ {error} — a munkamenet cím nélkül indult."
     title_empty_untitled:  "\n⚠️ Tisztítás után a cím üres — a munkamenet cím nélkül indult."
+    handoff_copy_failed:   "⚠️ A munkamenet visszaállítva, de a beszélgetési előzményeket nem sikerült átmásolni — az előző munkamenet továbbra is elérhető a /resume paranccsal. Hiba: {error}"
     tip:                   "\n✦ Tipp: {tip}"
 
   incognito:

@@ -167,6 +167,7 @@ gateway:
     title_rejected:        "\n⚠️ رُفض العنوان: {error}"
     title_error_untitled:  "\n⚠️ {error} — بدأت الجلسة دون عنوان."
     title_empty_untitled:  "\n⚠️ العنوان فارغ بعد التنظيف — بدأت الجلسة دون عنوان."
+    handoff_copy_failed:   "⚠️ تمت إعادة تعيين الجلسة، لكن تعذّر نسخ سجل المحادثة — الجلسة السابقة لا تزال متاحة عبر /resume. الخطأ: {error}"
     tip:                   "\n✦ نصيحة: {tip}"
 
   incognito:

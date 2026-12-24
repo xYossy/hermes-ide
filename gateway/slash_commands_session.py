@@ -90,6 +90,14 @@ def _reset_process_scoped_tool_state() -> None:
         clear_credential_files()
 
 
+async def _copy_transcript_rows(session_db, target_session_id: str, history: list[dict]) -> None:
+    """Seed *target_session_id* with *history* in bounded-chunk transactions (see #23254): one
+    txn per row was the removed write-amplification pattern, and a history can be hundreds of rows.
+    Shared by /branch and the clear-reaction handoff reset."""
+    await session_db.append_messages_batch(
+        target_session_id, [_branch_row(msg) for msg in history], chunk_rows=500)
+
+
 def _branch_row(msg: dict) -> dict:
     """/branch child row; keeps the api_content sidecar so the branch's first turn replays the
     parent's exact wire bytes (warm provider prompt cache) instead of a cold prefill."""
@@ -153,6 +161,24 @@ class GatewaySessionCommandsMixin:
         """Handle /new by creating a fresh ordinary session."""
         source = event.source
         session_key = self._session_key_for_source(source)
+        clear_handoff = bool((getattr(event, "metadata", None) or {}).get("clear_handoff"))
+        handoff_history: list = []
+        if clear_handoff:
+            if not self._session_db:
+                return self._session_db_unavailable_reply()
+            # Load before any mutation: an unreadable transcript must leave the old session untouched.
+            prior_session_id = None
+            peek = getattr(self.session_store, "peek_session_id", None)
+            if callable(peek):
+                prior_session_id = await self.async_session_store.peek_session_id(session_key)
+            if not isinstance(prior_session_id, str) or not prior_session_id:
+                prior_entry = self.session_store._entries.get(session_key)
+                prior_session_id = getattr(prior_entry, "session_id", None) if prior_entry else None
+            if prior_session_id:
+                try:
+                    handoff_history = await self.async_session_store.load_transcript(prior_session_id)
+                except TranscriptReadError:
+                    return HISTORY_UNREADABLE
         self._invalidate_session_run_generation(session_key, reason="session_reset")
         # Evict the running-agent slot now that the generation is bumped: the in-flight run's own
         # guarded release (old generation) returns False and would leave a zombie slot that silently
@@ -181,6 +207,14 @@ class GatewaySessionCommandsMixin:
         _old_sid = old_entry.session_id if old_entry else None
         await self._fire_session_reset_hooks(source, session_key, _old_sid,
                                              new_entry.session_id if new_entry else None)
+        if handoff_history and new_entry:
+            try:
+                await _copy_transcript_rows(self._session_db, new_entry.session_id, handoff_history)
+            except Exception as exc:
+                logger.exception(
+                    "Clear-reaction handoff failed to copy transcript from %s to %s",
+                    _old_sid, new_entry.session_id)
+                return t("gateway.reset.handoff_copy_failed", error=exc)
         # Silence the /new banner: react on the invoking message instead when the adapter can.
         # Titled resets keep the banner, it is what reports a rejected/duplicate title.
         if not event.get_command_args().strip():
@@ -963,11 +997,7 @@ class GatewaySessionCommandsMixin:
 
         # Chunked transactions; best-effort — a failed copy still yields a usable (partial) branch.
         with contextlib.suppress(Exception):
-            # Copy conversation history to the new session in bounded-chunk transactions (see #23254): one
-            # txn per row was the removed write-amplification pattern, and a history can be hundreds of
-            # rows.
-            await self._session_db.append_messages_batch(
-                new_session_id, [_branch_row(msg) for msg in history], chunk_rows=500)
+            await _copy_transcript_rows(self._session_db, new_session_id, history)
         with contextlib.suppress(Exception):
             await self._session_db.set_session_title(new_session_id, branch_title)
         new_entry = await self.async_session_store.switch_session(session_key, new_session_id)

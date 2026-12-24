@@ -144,6 +144,7 @@ gateway:
     title_rejected:        "\n⚠️ Titel abgelehnt: {error}"
     title_error_untitled:  "\n⚠️ {error} — Sitzung ohne Titel gestartet."
     title_empty_untitled:  "\n⚠️ Titel ist nach Bereinigung leer — Sitzung ohne Titel gestartet."
+    handoff_copy_failed:   "⚠️ Sitzung zurückgesetzt, aber der Gesprächsverlauf konnte nicht kopiert werden — die vorherige Sitzung ist weiterhin über /resume verfügbar. Fehler: {error}"
     tip:                   "\n✦ Tipp: {tip}"
 
   incognito:
