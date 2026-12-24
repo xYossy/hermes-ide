@@ -139,6 +139,27 @@ RUN_BUDGET_WRAPUP_NOTICE = (
 )
 
 
+def _steer_row_after(messages, start_idx):
+    """True when a mid-turn /steer row landed at or after start_idx (the pre_turn_end nudge)."""
+    try:
+        from agent.prompt_builder import STEER_DISPLAY_KIND, STEER_MARKER_OPEN
+    except Exception:
+        return False
+    for m in messages[start_idx:]:
+        if not isinstance(m, dict):
+            continue
+        if m.get("display_kind") == STEER_DISPLAY_KIND:
+            return True
+        c = m.get("content")
+        if isinstance(c, str) and STEER_MARKER_OPEN in c:
+            return True
+        if isinstance(c, list):
+            for b in c:
+                if isinstance(b, dict) and isinstance(b.get("text"), str) and STEER_MARKER_OPEN in b["text"]:
+                    return True
+    return False
+
+
 def _midturn_request_pressure_tokens(
     agent: Any, api_messages: List[Dict[str, Any]], effective_system: str, approx_tokens: int
 ) -> int:
@@ -1920,6 +1941,8 @@ def _run_conversation_inlined(
     # answers a meta directive (start a conversation?), so its text must not
     # replace the user-facing answer — this is what gets delivered.
     _pre_turn_end_prior_response = None
+    # Index in `messages` right after the latest pre_turn_end synthetic nudge row.
+    _pre_turn_end_nudge_at = None
     # If pre-API compression fires after MoA advisors have produced guidance,
     # retain that ephemeral output and rebase it onto the compacted transcript
     # on the next loop iteration. This prevents a second advisor fan-out.
@@ -8681,6 +8704,7 @@ def _run_conversation_inlined(
                         "_pre_turn_end_synthetic": True,
                     })
                     agent._session_messages = messages
+                    _pre_turn_end_nudge_at = len(messages)
                     logger.debug("pre_turn_end nudge issued (attempt %d)",
                                  agent._pre_turn_end_nudges)
                     _pending_verification_response = final_response
@@ -8880,9 +8904,16 @@ def _run_conversation_inlined(
     # The pre_turn_end gate's continuation answers a meta directive (start a
     # conversation?), never the user's question. Deliver the answer composed
     # before it instead of the verdict — otherwise the user sees only e.g.
-    # "nothing worth starting" and the real answer is lost.
+    # "nothing worth starting" and the real answer is lost. A mid-turn steer
+    # during the continuation is REAL user input, so the continuation's answer
+    # to it must win over the pre-nudge response.
     if _pre_turn_end_prior_response and (final_response or "").strip() and not failed:
-        final_response = _pre_turn_end_prior_response
+        _steer_after_nudge = (
+            _pre_turn_end_nudge_at is not None
+            and _steer_row_after(messages, _pre_turn_end_nudge_at)
+        )
+        if not _steer_after_nudge:
+            final_response = _pre_turn_end_prior_response
 
     # Post-loop turn finalization extracted to agent/turn_finalizer.finalize_turn
     # (god-file decomposition Phase 1 step 4). Behavior-neutral: the assembled
