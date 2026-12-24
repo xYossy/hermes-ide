@@ -52,6 +52,25 @@ logger = logging.getLogger("gateway.run")
 # of bars in the chat.
 _PINNED_PROGRESS_BUBBLE: Dict[str, str] = {}
 
+# Past this age the answer-in-progress edit is skipped and the answer is sent as
+# a new message. Measured on WhatsApp: the last accepted edit landed 18m34s after
+# the bubble was created, the first missing edit at 20m11s (the documented WhatsApp
+# edit window is 15 minutes). 840s = 14 minutes leaves margin under that window.
+_COLLAPSE_BUBBLE_MAX_AGE_S = 840
+
+
+def _fresh_collapse_bubble(session_key):
+    """Resolve the progress bubble only while it is still inside the edit window."""
+    from hermes_cli.progress_bridge import bubble_age_seconds, resolve_bubble
+    _age = bubble_age_seconds(session_key=session_key)
+    if _age is not None and _age > _COLLAPSE_BUBBLE_MAX_AGE_S:
+        logger.info(
+            "Skipping answer-in-progress edit for %s: progress bubble is %.0fs old (limit %ds), sending the answer as a new message.",
+            session_key or "?", _age, _COLLAPSE_BUBBLE_MAX_AGE_S,
+        )
+        return None
+    return resolve_bubble(session_key=session_key)
+
 
 def _goal_keeps_progress_bubble(*session_ids: Optional[str]) -> bool:
     """True while the session's goal is active or paused. The goal judge runs after
@@ -2107,8 +2126,8 @@ class GatewayTurnMixin:
                 if resolve_display_setting(
                     _load_gateway_config(), _platform_config_key(source.platform), "answer_in_progress",
                 ):
-                    from hermes_cli.progress_bridge import clear_bubble, resolve_bubble
-                    _bubble = resolve_bubble(session_key=session_key)
+                    from hermes_cli.progress_bridge import clear_bubble
+                    _bubble = _fresh_collapse_bubble(session_key)
                     if _bubble:
                         _res = await adapter.edit_message(_bubble[0], _bubble[1], response, finalize=True)
                         if getattr(_res, "success", False):
@@ -8806,8 +8825,7 @@ class GatewayTurnMixin:
                             _platform_config_key(source.platform),
                             "answer_in_progress",
                         ):
-                            from hermes_cli.progress_bridge import resolve_bubble
-                            _bubble = resolve_bubble(session_key=session_key)
+                            _bubble = _fresh_collapse_bubble(session_key)
                     except Exception:
                         _bubble = None
                 if _bubble:

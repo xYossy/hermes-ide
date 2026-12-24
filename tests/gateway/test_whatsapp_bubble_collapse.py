@@ -97,6 +97,38 @@ def test_registration_failure_never_raises(monkeypatch):
     TurnRunner._register_progress_bubble(_runner(), _state(_ChatIdAdapter(), "wamid.43"))
 
 
+# --- stale bubbles are not collapsed (WhatsApp edits stop landing past the window) ---
+
+def test_bubble_age_tracks_registration_and_clear_drops_it():
+    import time
+    from hermes_cli.progress_bridge import (
+        bubble_age_seconds, clear_bubble, register_bubble,
+    )
+
+    register_bubble(session_key="sess-1", chat_id="chat-1", message_id="wamid.1",
+                    registered_at=time.time() - 100)
+    age = bubble_age_seconds(session_key="sess-1")
+    assert age is not None and 99 <= age <= 110
+
+    clear_bubble(session_key="sess-1")
+    assert bubble_age_seconds(session_key="sess-1") is None
+
+
+def test_fresh_collapse_bubble_skips_bubble_older_than_limit():
+    import time
+    from gateway.run_turn import _COLLAPSE_BUBBLE_MAX_AGE_S, _fresh_collapse_bubble
+    from hermes_cli.progress_bridge import bubble_age_seconds, register_bubble
+
+    register_bubble(session_key="sess-1", chat_id="chat-1", message_id="wamid.old",
+                    registered_at=time.time() - 1000)
+    assert bubble_age_seconds(session_key="sess-1") > _COLLAPSE_BUBBLE_MAX_AGE_S
+    assert _fresh_collapse_bubble("sess-1") is None
+
+    register_bubble(session_key="sess-1", chat_id="chat-1", message_id="wamid.new",
+                    registered_at=time.time())
+    assert _fresh_collapse_bubble("sess-1") == ("chat-1", "wamid.new")
+
+
 # --- process-watcher status lines land in the bubble, not beside it -----------------
 
 @pytest.fixture

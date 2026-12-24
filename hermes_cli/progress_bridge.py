@@ -38,10 +38,13 @@ _LAST: Dict[str, Any] = {"queue": None, "at": 0.0}
 # creates/edits the bubble; read by the final-delivery path so an edit-only platform
 # (WhatsApp) can put the ANSWER into the bubble instead of sending a second message.
 _BUBBLE_BY_SESSION: Dict[str, Any] = {}
+# session_key -> epoch seconds when the bubble was registered. Used to skip the
+# answer-in-progress edit once the bubble is past the platform edit window.
+_BUBBLE_AT: Dict[str, float] = {}
 
 
 def register_bubble(*, session_key: Optional[str] = None, chat_id: Any = None,
-                    message_id: Any = None) -> None:
+                    message_id: Any = None, registered_at: Optional[float] = None) -> None:
     """Remember the live progress bubble of a turn (chat_id + message_id).
 
     Fail-open: a call without both keys is a no-op, so an unpatched caller changes nothing.
@@ -49,7 +52,9 @@ def register_bubble(*, session_key: Optional[str] = None, chat_id: Any = None,
     if not session_key or chat_id in (None, "") or message_id in (None, ""):
         return
     with _LOCK:
-        _BUBBLE_BY_SESSION[str(session_key)] = (str(chat_id), str(message_id))
+        key = str(session_key)
+        _BUBBLE_BY_SESSION[key] = (str(chat_id), str(message_id))
+        _BUBBLE_AT[key] = registered_at if registered_at is not None else time.time()
 
 
 def resolve_bubble(*, session_key: Optional[str] = None) -> Any:
@@ -65,6 +70,18 @@ def clear_bubble(*, session_key: Optional[str] = None) -> None:
     with _LOCK:
         if session_key:
             _BUBBLE_BY_SESSION.pop(str(session_key), None)
+            _BUBBLE_AT.pop(str(session_key), None)
+
+
+def bubble_age_seconds(*, session_key: Optional[str] = None) -> Optional[float]:
+    """Return seconds since the bubble was registered, or ``None`` if unknown."""
+    if not session_key:
+        return None
+    with _LOCK:
+        at = _BUBBLE_AT.get(str(session_key))
+    if at is None:
+        return None
+    return time.time() - at
 
 
 def unregister_bubble(*, session_key: Optional[str] = None,
