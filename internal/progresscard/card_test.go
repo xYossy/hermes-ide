@@ -147,7 +147,7 @@ func TestRandomTurnsKeepEveryRowInOrder(t *testing.T) {
 		var got []string
 		for _, bubble := range card.Bubbles {
 			for _, line := range bubble {
-				if line != Gap && !tbl.isLive(line) {
+				if !tbl.isLive(line) && line != "" {
 					got = append(got, line)
 				}
 			}
@@ -158,38 +158,21 @@ func TestRandomTurnsKeepEveryRowInOrder(t *testing.T) {
 	}
 }
 
-// A gap that no longer fits must vanish at the boundary, not open the next
-// bubble or trail on the previous one.
-func TestSplitDropsTheGapAtEveryBoundary(t *testing.T) {
-	lines := []string{"aaaa", Gap, "bbbb"}
-	fits := boxCost + len("aaaa\n\nbbbb")
-	for limit := boxCost + len("aaaa"); limit <= fits; limit++ {
-		want := [][]string{{"aaaa"}, {"bbbb"}}
-		if limit == fits {
-			want = [][]string{lines}
-		}
-		if got := Split(lines, limit); !reflect.DeepEqual(got, want) {
-			t.Errorf("limit %d: got %q, want %q", limit, got, want)
-		}
-	}
-}
-
 func TestCheckBubbleRejectsEveryBrokenShape(t *testing.T) {
 	isLive := func(line string) bool { return line == "live" }
 	for name, lines := range map[string][]string{
-		"empty":            {},
-		"leading blank":    {Gap, "a"},
-		"trailing blank":   {"a", Gap},
-		"doubled blank":    {"a", Gap, Gap, "b"},
-		"live not last":    {"a", "live", "b"},
-		"two live lines":   {"live", "live"},
-		"blank above live": {"a", Gap, "live"},
+		"empty":          {},
+		"leading blank":  {"", "a"},
+		"trailing blank": {"a", ""},
+		"blank inside":   {"a", "", "b"},
+		"live not last":  {"a", "live", "b"},
+		"two live":       {"live", "live"},
 	} {
 		if CheckBubble(lines, isLive) == nil {
 			t.Errorf("%s accepted: %q", name, lines)
 		}
 	}
-	if err := CheckBubble([]string{"a", Gap, "b", "live"}, isLive); err != nil {
+	if err := CheckBubble([]string{"a", "b", "live"}, isLive); err != nil {
 		t.Errorf("valid bubble rejected: %v", err)
 	}
 }

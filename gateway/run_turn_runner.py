@@ -731,9 +731,8 @@ class TurnRunner(_TurnRunnerCore):
         plain_repeats: bool = False
         # Metrics line a plugin keeps pinned under the bubble (the core owns the rows).
         footer_text: str = ""
-        # Live "Sending to LLM provider" line and the batch it opens (gateway/progress_live_line.py).
+        # Live "Sending to LLM provider" line (gateway/progress_live_line.py).
         live_line: Any = None
-        new_batch: bool = False
 
     def _progress_edit_state(self, adapter) -> "TurnRunner._ProgressEditState":
         ctx = self._ctx
@@ -1016,7 +1015,7 @@ class TurnRunner(_TurnRunnerCore):
         """Content bubble landed — close the tool-progress bubble so the next tool starts fresh
         below it; else tool edits hit the ORIGINAL message above (out of order)."""
         st.progress_msg_id, st.progress_lines = None, []
-        st.live_line, st.new_batch = None, False
+        st.live_line = None
         st._delivered_rows = 0
         st._row_tail, st._row_head_len, st._row_slices = False, 0, 0
         # Producer-side dedup memory (last_progress_msg/repeat_count) survives the

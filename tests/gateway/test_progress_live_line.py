@@ -116,10 +116,10 @@ async def test_oversized_row_after_a_batch_keeps_every_character_and_its_counter
     adapter, _ = await play(
         ["row T1", "llm 1", "flush", f"row {BIG}", "llm 1", "flush", f"fold {BIG}", "flush", "row T2", "flush"], limit=136)
     first, *middle, last = [text[4:-4] for text in adapter.bubbles.values()]
-    tail, gap, after = last.split("\n")
+    tail, after = last.split("\n")
     assert first == "T1"
     assert "".join(middle) + tail == f"{BIG} (×2)"
-    assert (gap, after) == ("", "T2")
+    assert after == "T2"
 
 
 @pytest.mark.asyncio
@@ -137,7 +137,7 @@ async def test_fenced_rows_never_produce_a_blank_box():
 @pytest.mark.asyncio
 async def test_rows_still_deliver_after_a_permanent_edit_failure(steps, failed_send, later):
     adapter, _ = await play(["row T1", "llm 1", "row T2", "llm 1", *steps], edit_error="forbidden", failed_send=failed_send)
-    assert list(adapter.bubbles.values()) == [box("T1", "", "T2", LLM), *later]
+    assert list(adapter.bubbles.values()) == [box("T1", "T2", LLM), *later]
 
 
 @pytest.mark.asyncio

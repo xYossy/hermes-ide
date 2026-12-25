@@ -2,8 +2,8 @@
 //
 // A card shows tool rows plus at most one live line, "📤 Sending to LLM
 // provider (...)", which means "a request is out right now". The live line is
-// always last. Rows of the response it announced take its place: the spot it
-// held becomes one blank line, so each response's rows form a visible batch.
+// always last. Rows of the response it announced replace the live line, with
+// no blank line between responses.
 //
 // gateway/progress_live_line.py is the Python twin the gateway pump runs.
 // testdata/card_scenarios.json is asserted against this package and against the
@@ -13,37 +13,25 @@ package progresscard
 
 import "fmt"
 
-// Gap is the blank line between the rows of two LLM responses.
-const Gap = ""
-
 // Buffer holds the lines of the bubble that can still be edited.
 //
-// The live line is kept out of Rows, and a gap is only written together with
-// the row that follows it. The last entry of Rows is therefore always a real
-// row, which is what lets a repeat counter rewrite it blindly.
+// The live line is kept out of Rows. The last entry of Rows is therefore always
+// a real row, which is what lets a repeat counter rewrite it blindly.
 type Buffer struct {
 	Rows []string
 	Live string
-
-	// newBatch is set by a live line and consumed by the next row. It outlives
-	// Live: dropping the line does not merge two responses into one batch.
-	newBatch bool
 }
 
 // PlaceLive shows line as the live line. A retry or a second call with no rows
-// in between replaces the previous one and leaves no gap behind.
+// in between replaces the previous one.
 func (b *Buffer) PlaceLive(line string) {
-	b.Live, b.newBatch = line, true
+	b.Live = line
 }
 
-// PlaceRow appends a tool row. The first row after a live line takes over the
-// live line's position, preceded by a gap unless the bubble starts here.
+// PlaceRow appends a tool row, taking over the live line's position.
 func (b *Buffer) PlaceRow(row string) {
-	if b.newBatch && len(b.Rows) > 0 {
-		b.Rows = append(b.Rows, Gap)
-	}
 	b.Rows = append(b.Rows, row)
-	b.Live, b.newBatch = "", false
+	b.Live = ""
 }
 
 // CountRepeat renders the count-th repeat of row on the row itself. It is not

@@ -11,38 +11,27 @@ import (
 const boxCost = 8
 
 // Split partitions lines into bubbles whose boxed text fits limit characters.
-// A gap that lands on a bubble boundary disappears: the boundary already
-// separates the batches. A single line longer than limit gets its own bubble;
-// slicing such rows is the caller's job.
+// A single line longer than limit gets its own bubble; slicing such rows is the
+// caller's job.
 func Split(lines []string, limit int) [][]string {
 	var groups [][]string
 	var current []string
 	for _, line := range lines {
 		candidate := append(slices.Clone(current), line)
 		if len(current) > 0 && boxedLen(candidate) > limit {
-			groups = append(groups, trimGap(current))
+			groups = append(groups, current)
 			candidate = []string{line}
-		}
-		if len(candidate) == 1 && line == Gap {
-			candidate = nil
 		}
 		current = candidate
 	}
 	if len(current) > 0 {
-		groups = append(groups, trimGap(current))
+		groups = append(groups, current)
 	}
 	return groups
 }
 
 func boxedLen(lines []string) int {
 	return boxCost + utf8.RuneCountInString(strings.Join(lines, "\n"))
-}
-
-func trimGap(lines []string) []string {
-	if lines[len(lines)-1] == Gap {
-		return lines[:len(lines)-1]
-	}
-	return lines
 }
 
 // Card is a turn's progress output: the bubbles already on the platform and the
@@ -113,21 +102,12 @@ func CheckBubble(lines []string, isLive func(string) bool) error {
 	if len(lines) == 0 {
 		return errors.New("empty bubble")
 	}
-	if lines[0] == Gap || lines[len(lines)-1] == Gap {
-		return errors.New("blank line at the edge of a bubble")
-	}
-	for i, line := range lines[:len(lines)-1] {
-		if isLive(line) {
+	for i, line := range lines {
+		if line == "" {
+			return errors.New("blank line in a bubble")
+		}
+		if i < len(lines)-1 && isLive(line) {
 			return errors.New("live line is not the last line")
-		}
-		if line != Gap {
-			continue
-		}
-		if lines[i+1] == Gap {
-			return errors.New("doubled blank line")
-		}
-		if isLive(lines[i+1]) {
-			return errors.New("blank line before the live line")
 		}
 	}
 	return nil
