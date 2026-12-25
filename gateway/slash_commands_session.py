@@ -215,6 +215,14 @@ class GatewaySessionCommandsMixin:
                     "Clear-reaction handoff failed to copy transcript from %s to %s",
                     _old_sid, new_entry.session_id)
                 return t("gateway.reset.handoff_copy_failed", error=exc)
+        if clear_handoff and handoff_history and new_entry:
+            from gateway.clear_handoff import schedule_clear_handoff_file
+            schedule_clear_handoff_file(
+                self,
+                prior_session_id=str(_old_sid or ""),
+                new_session_id=new_entry.session_id,
+                history=handoff_history,
+            )
         # Silence the /new banner: react on the invoking message instead when the adapter can.
         # Titled resets keep the banner, it is what reports a rejected/duplicate title.
         if not event.get_command_args().strip():

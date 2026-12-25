@@ -24,6 +24,14 @@ from gateway.session_transcript import TranscriptReadError
 from hermes_state import AsyncSessionDB
 
 
+@pytest.fixture(autouse=True)
+def _no_handoff_file(monkeypatch):
+    """Keep the clear-reaction reset tests off the model route and the filesystem."""
+    import gateway.clear_handoff as clear_handoff
+
+    monkeypatch.setattr(clear_handoff, "schedule_clear_handoff_file", lambda *a, **k: None)
+
+
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
     """Real SessionStore backed by a real SessionDB (SQLite in tmp_path)."""
